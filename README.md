@@ -51,7 +51,7 @@ gate FAILED:
 - cost rose 9900.0% ($0.0003 to $0.0292), allowed 10.0%
 - p95 latency rose 200.0% (240.0ms to 720.0ms), allowed 50.0%
 
-seeded faults caught: 28/28
+seeded faults caught: 31/31
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -222,6 +222,65 @@ p95 latency increase, newly failing tasks, and an absolute pass rate
 floor. Fixed tasks are reported too, so improvements are visible, not
 just regressions.
 
+## Statistical comparison and flaky tasks
+
+A pass rate from one run is one sample. On a 15 task suite, a single
+flipped task moves the headline by almost seven points, and a gate
+that treats that like losing half the suite will cry wolf until
+nobody reads it. `compare --stats` puts intervals around the delta:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval compare \
+    --baseline baseline.json --candidate candidate.json --stats
+statistics (15 paired tasks, 95% intervals, 2000 bootstrap resamples, seed 0):
+  baseline pass rate 1.000 (Wilson 0.796 to 1.000)
+  candidate pass rate 0.000 (Wilson 0.000 to 0.204)
+  pass rate delta -1.000 (paired bootstrap -1.000 to -1.000)
+  score delta -0.759 (paired bootstrap -0.887 to -0.614)
+  flips: 15 regressions, 0 improvements, 0 unchanged pass, 0 unchanged fail
+  McNemar exact p = 0.0001
+  verdict: regression
+```
+
+Three pieces, each answering a different question. Wilson score
+intervals say how well each run's own pass rate is pinned down, and
+they behave at the edges: 15 of 15 is a rate somewhere from 0.796 to
+1.000, not a proven perfect agent. A paired bootstrap over tasks
+(resampling tasks with replacement, keeping each task's two outcomes
+together) intervals the delta itself. An exact McNemar test looks
+only at the tasks that flipped, because tasks that passed or failed
+in both runs carry no evidence about the direction of the change.
+
+The verdict is coarse on purpose: `regression` or `improvement` only
+when the whole bootstrap interval sits on one side of zero, and
+`inconclusive` otherwise. One flipped task in forty is inconclusive,
+and that is the honest answer: the suite at that size cannot tell
+the runs apart, and the fix is more tasks or repeated runs, not a
+louder threshold. `--fail-on-significant-regression` makes CI exit 1
+on a regression verdict even when the threshold gate passes, for
+teams that would rather gate on evidence than on a hand picked drop
+allowance. The bootstrap is seeded, so the same reports give the
+same interval locally and in CI.
+
+Repeated runs answer the other half of the variance question: which
+tasks are flaky. Run the suite a few times, save each report, and
+summarise:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval stability \
+    --inputs run1.json run2.json run3.json
+3 repeated runs: mean pass rate 0.667 (min 0.667, max 0.667)
+always pass: 1, always fail: 0, flaky: 2
+flaky tasks: t1, t2
+  t1: passed 2/3 (mean score 0.667, std 0.577)
+  t2: passed 1/3 (mean score 0.333, std 0.577)
+```
+
+A flaky task in a baseline makes every later comparison noisier, so
+it gets named instead of averaged away. In Python the same pieces
+are `compare_statistically`, `wilson_interval`, `mcnemar_exact_p`,
+and `summarise_repeated`.
+
 ## Reports, traces, leaderboards
 
 - `run --out report.json` saves the full report: summary, per tag and
@@ -233,27 +292,33 @@ just regressions.
 - `leaderboard --inputs a.json b.json c.json` ranks runs by weighted
   score, then pass rate, then cost, as a markdown table that renders
   in pull requests.
+- `stability --inputs a.json b.json c.json` summarises repeated runs
+  and names flaky tasks. `compare --stats` adds intervals and a
+  verdict to a gate comparison.
 
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 28 seeded faults
+faults and check they are caught. `benchmark` runs 31 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
 violations including a sum that does not conserve, leaked forbidden
 text, malformed JSON, cost and latency budget breaches, pass rate,
-cost, and latency regressions, and a vacuous contract.
+cost, and latency regressions, a statistically significant
+regression, one flipped task in forty that must not be called a
+regression, a flaky task across repeated runs, and a vacuous
+contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 28/28 caught
+seeded faults: 31/31 caught
 ```
 
-Current result: 28 of 28 caught. `benchmarks/seeded_faults.py` writes
+Current result: 31 of 31 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -263,9 +328,13 @@ in a grader, and the benchmark names it.
   ended quality (tone, style, helpfulness) is out of scope. Where a
   task needs judgement, encode the checkable part as a contract and
   review the rest by hand.
-- One run is one sample. Agent variance needs repeated runs and
-  statistics this harness does not compute yet. Compare like with
-  like: same suite version, similar conditions.
+- One run is still one sample. The intervals quantify uncertainty
+  from a finite task set, and repeated runs expose flaky tasks, but
+  neither fixes a suite that does not resemble production traffic.
+  The bootstrap also treats tasks as the resampling unit, so a
+  suite with near duplicate tasks will look more certain than it
+  is. Compare like with like: same suite version, similar
+  conditions.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -276,13 +345,14 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 154 tests in 0.6s
+Ran 177 tests in 0.9s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
-contracts, runner, accounting, regression, leaderboard, seeded faults,
+contracts, runner, accounting, regression, stats, leaderboard,
+seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

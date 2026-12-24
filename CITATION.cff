@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: Kumbar
     given-names: Prateek
-abstract: "Eval harness for agents: JSON task suites, deterministic graders for answers, tool calls, trajectories and output contracts, cost and latency accounting, regression gates against a baseline, seeded-fault benchmark, and markdown leaderboards. Standard library only."
-version: 0.1.0
+abstract: "Eval harness for agents: JSON task suites, deterministic graders for answers, tool calls, trajectories and output contracts, cost and latency accounting, regression gates against a baseline, statistical comparison with Wilson intervals and a paired bootstrap, repeated-run flakiness summaries, seeded-fault benchmark, and markdown leaderboards. Standard library only."
+version: 0.2.0
 date-released: 2026-12-24
 license: MIT
 keywords:

@@ -16,6 +16,7 @@ from .graders import grade
 from .models import AgentResult, Task, ToolCall
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, TaskOutcome
+from .stats import compare_statistically, summarise_repeated
 
 
 def _task(grader: dict[str, Any], expected: Any = None) -> Task:
@@ -33,6 +34,17 @@ def _report(agent: str, passed: bool, cost: float, latency: float) -> RunReport:
             task_id="t1", passed=passed, score=1.0 if passed else 0.0,
             weight=1.0, grader="exact", reason="", cost_usd=cost,
             latency_ms=latency)],
+    )
+
+
+def _pattern_report(agent: str, pattern: str) -> RunReport:
+    """One task per character: P passes, F fails."""
+    return RunReport(
+        suite_name="fault-suite", suite_version="1", agent_name=agent,
+        outcomes=[TaskOutcome(
+            task_id=f"t{i}", passed=(c == "P"),
+            score=1.0 if c == "P" else 0.0, weight=1.0,
+            grader="exact", reason="") for i, c in enumerate(pattern)],
     )
 
 
@@ -157,6 +169,22 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          lambda: not compare_reports(
              _report("base", True, 0.01, 100), _report("cand", True, 0.01, 400),
              GateConfig(max_latency_p95_increase_frac=0.20)).passed),
+        ("statistically significant pass rate regression", "paired bootstrap",
+         lambda: compare_statistically(
+             _pattern_report("base", "P" * 38 + "FF"),
+             _pattern_report("cand", "P" * 20 + "F" * 20),
+             resamples=1000, seed=7).verdict == "regression"),
+        ("one flipped task in forty called a regression", "paired bootstrap",
+         lambda: compare_statistically(
+             _pattern_report("base", "P" * 40),
+             _pattern_report("cand", "P" * 39 + "F"),
+             resamples=1000, seed=7).verdict != "regression"),
+        ("flaky task hidden across repeated runs", "stability summary",
+         lambda: summarise_repeated([
+             _pattern_report("a", "PPF"),
+             _pattern_report("a", "PFP"),
+             _pattern_report("a", "PPF"),
+         ]).flaky_tasks == ["t1", "t2"]),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),

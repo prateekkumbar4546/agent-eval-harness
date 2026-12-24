@@ -3,6 +3,8 @@
     python -m agent_eval run --suite examples/suites/smoke.json --agent good
     python -m agent_eval report --input report.json
     python -m agent_eval compare --baseline base.json --candidate cand.json
+    python -m agent_eval compare --baseline base.json --candidate cand.json --stats
+    python -m agent_eval stability --inputs run1.json run2.json run3.json
     python -m agent_eval leaderboard --inputs a.json b.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
@@ -25,6 +27,7 @@ from .leaderboard import leaderboard_markdown, report_markdown
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, run_suite
 from .seeded_faults import run_seeded_faults
+from .stats import compare_statistically, summarise_repeated
 from .suites import SuiteError, load_suite
 
 
@@ -63,6 +66,22 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--allow-new-failures", action="store_true")
     compare.add_argument("--min-pass-rate", type=float, default=None)
     compare.add_argument("--json", action="store_true", help="print the gate result as JSON")
+    compare.add_argument("--stats", action="store_true",
+                         help="add Wilson intervals, a paired bootstrap on the "
+                              "pass rate delta, and an exact McNemar test")
+    compare.add_argument("--confidence", type=float, default=0.95)
+    compare.add_argument("--resamples", type=int, default=2000)
+    compare.add_argument("--seed", type=int, default=0,
+                         help="bootstrap seed, fixed so CI results reproduce")
+    compare.add_argument("--fail-on-significant-regression", action="store_true",
+                         help="exit 1 when the bootstrap interval for the pass "
+                              "rate delta sits entirely below zero, even if the "
+                              "threshold gate passes")
+
+    stability = sub.add_parser(
+        "stability", help="summarise repeated runs and name flaky tasks")
+    stability.add_argument("--inputs", nargs="+", required=True)
+    stability.add_argument("--json", action="store_true", help="print JSON")
 
     board = sub.add_parser("leaderboard", help="rank saved runs as markdown")
     board.add_argument("--inputs", nargs="+", required=True)
@@ -139,15 +158,39 @@ def main(argv: list[str] | None = None) -> int:
                 allow_new_failures=args.allow_new_failures,
                 min_pass_rate=args.min_pass_rate,
             ))
+            stats = None
+            if args.stats or args.fail_on_significant_regression:
+                stats = compare_statistically(
+                    baseline, candidate, confidence=args.confidence,
+                    resamples=args.resamples, seed=args.seed)
             if args.json:
-                print(json.dumps(result.to_dict(), indent=2))
+                payload = result.to_dict()
+                if stats is not None:
+                    payload["statistics"] = stats.to_dict()
+                print(json.dumps(payload, indent=2))
             else:
                 print(f"baseline:  {baseline.headline()}")
                 print(f"candidate: {candidate.headline()}")
                 print(result.summary())
                 if result.fixed:
                     print(f"fixed tasks: {result.fixed}")
-            return 0 if result.passed else 1
+                if stats is not None:
+                    print(stats.summary())
+            if not result.passed:
+                return 1
+            if stats is not None and args.fail_on_significant_regression \
+                    and stats.verdict == "regression":
+                return 1
+            return 0
+
+        if args.command == "stability":
+            reports = [RunReport.load(path) for path in args.inputs]
+            summary = summarise_repeated(reports)
+            if args.json:
+                print(json.dumps(summary.to_dict(), indent=2))
+            else:
+                print(summary.summary())
+            return 0
 
         if args.command == "leaderboard":
             reports = [RunReport.load(path) for path in args.inputs]
@@ -168,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.out:
                     print(f"wrote {args.out}")
             return 0 if result["caught"] == result["total"] else 1
-    except (SuiteError, OSError, json.JSONDecodeError, KeyError) as exc:
+    except (SuiteError, OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 2

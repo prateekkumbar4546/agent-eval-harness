@@ -1,6 +1,6 @@
 {
-  "total": 28,
-  "caught": 28,
+  "total": 31,
+  "caught": 31,
   "missed": [],
   "results": [
     {
@@ -162,6 +162,24 @@
     {
       "fault": "latency regression",
       "mechanism": "regression gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "statistically significant pass rate regression",
+      "mechanism": "paired bootstrap",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one flipped task in forty called a regression",
+      "mechanism": "paired bootstrap",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "flaky task hidden across repeated runs",
+      "mechanism": "stability summary",
       "caught": true,
       "error": null
     },

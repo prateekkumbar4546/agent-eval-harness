@@ -53,17 +53,37 @@ regression signal and is not one.
 
 ## Why a seeded-fault benchmark
 
-Graders are code, and code has bugs. The benchmark injects 28 known
+Graders are code, and code has bugs. The benchmark injects 31 known
 faults, one per failure mode the harness claims to catch, and fails if
 any slips through. It runs in CI next to the unit tests. When a new
 grader or invariant is added, it should arrive with a seeded fault
 that proves the new check can actually fail.
 
+## Why intervals, and why "inconclusive" is a verdict
+
+Threshold gates answer "did the number move more than I allowed".
+They cannot answer "did anything real change", because on a small
+suite one flipped task is a large percentage move. The statistical
+comparison pairs the two runs task by task: Wilson intervals for each
+pass rate, a paired bootstrap for the delta, and an exact McNemar
+test on the flipped tasks only. The verdict stays coarse. Regression
+or improvement requires the whole interval on one side of zero;
+anything else is inconclusive, which is information, not a failure
+of the tool. It tells the suite owner to add tasks or repeat runs
+instead of arguing about a threshold. The bootstrap seed is fixed by
+default so a red build reproduces locally, byte for byte.
+
+Repeated runs get their own summary for the same reason. A task that
+passes two times in three is not a pass or a fail, it is a source of
+noise in every future comparison, and naming it is the first step to
+fixing the task, the grader, or the agent.
+
 ## What is deliberately missing
 
 - Model based judging. See above.
-- Repeated runs and variance statistics. One run is one sample, and
-  the report says so by not pretending otherwise.
+- Model based judging is covered above. Variance is handled with
+  intervals and repeated-run summaries rather than a single score,
+  but no interval rescues a suite that does not resemble production.
 - Provider integrations. The agent callable is the integration point.
   Wrapping a provider SDK is a few lines in user code, and keeping it
   there keeps this package dependency free and provider neutral.
