@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-eval-harness"
-version = "0.2.0"
-description = "Eval harness for agents: task suites, graders, contract invariants, cost and latency accounting, regression gates, statistical comparison"
+version = "0.3.0"
+description = "Eval harness for agents: task suites, graders, contract invariants, cost and latency accounting, regression gates, statistical comparison, pass@k and pass^k sampling"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

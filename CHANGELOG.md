@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0 (2026-12-24)
+
+pass@k and pass^k sampling. Capability and reliability are different
+numbers, and one pass rate cannot say both.
+
+- `sample` command and `run_sampling`: run a suite n times per task
+  and report pass@k (at least one of k attempts passes) and pass^k
+  (all k attempts pass) for each requested k, plain and weighted by
+  task weight, with solved, always passed, and never passed tasks
+  named and the observed cost of all attempts attached. Every
+  attempt report is returned for audit.
+- `passk` command and `summarise_sampling`: the same summary from
+  saved repeated runs. Suite name, version, and task set must match
+  across runs; a mismatch is an error.
+- `pass_at_k` and `pass_pow_k`: the combinatorial estimators
+  1 - C(n-c, k) / C(n, k) and C(c, k) / C(n, k), computed as a
+  product of fractions so large n cannot overflow. A task that
+  never passed gets no retry credit, and k larger than the attempts
+  run is an error, never an extrapolation.
+- Demo gains a deterministic sometimes-right agent: pass@3 1.000
+  against pass^3 0.100 on the smoke suite, from 3 passes in 5
+  attempts per task.
+- Seeded-fault benchmark grows to 34 faults: a lucky pass presented
+  as reliable, a never passing task credited by retries, and
+  pass@k extrapolated past the attempts run must all be caught.
+  34 of 34 caught.
+- 203 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.2.0 (2026-12-24)
 
 Statistical comparison and repeated-run stability. One run is one

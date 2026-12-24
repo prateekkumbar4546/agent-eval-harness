@@ -1,4 +1,4 @@
-"""End to end demo: run three agents, gate one, print a leaderboard.
+"""End to end demo: run three agents, gate one, sample one, leaderboard.
 
 Run from the repo root:
 
@@ -8,8 +8,8 @@ Run from the repo root:
 from pathlib import Path
 
 from agent_eval import (
-    AGENTS, GateConfig, compare_reports, leaderboard_markdown,
-    load_suite, run_seeded_faults, run_suite,
+    AGENTS, AgentResult, GateConfig, compare_reports, leaderboard_markdown,
+    load_suite, run_sampling, run_seeded_faults, run_suite,
 )
 
 SUITE = Path(__file__).parent / "suites" / "smoke.json"
@@ -30,6 +30,22 @@ def main() -> None:
                    max_latency_p95_increase_frac=0.50))
     print("good vs expensive, cost and latency gated:")
     print(gate.summary())
+
+    print()
+    # A deterministic stand-in for a sampled agent that only gets each
+    # task right on odd attempts: capable with retries, unreliable
+    # without them. pass@k and pass^k say those two things separately.
+    attempts_seen = {}
+
+    def sometimes(task):
+        attempts_seen[task.task_id] = attempts_seen.get(task.task_id, 0) + 1
+        if attempts_seen[task.task_id] % 2 == 0:
+            return AgentResult("not sure", latency_ms=100.0)
+        return AGENTS["good"](task)
+
+    sampled = run_sampling(sometimes, suite, attempts=5,
+                           agent_name="sometimes", ks=[1, 3, 5])
+    print(sampled.summary.summary())
 
     print()
     faults = run_seeded_faults()

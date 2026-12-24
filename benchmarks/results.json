@@ -1,6 +1,6 @@
 {
-  "total": 31,
-  "caught": 31,
+  "total": 34,
+  "caught": 34,
   "missed": [],
   "results": [
     {
@@ -180,6 +180,24 @@
     {
       "fault": "flaky task hidden across repeated runs",
       "mechanism": "stability summary",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "lucky pass presented as reliable",
+      "mechanism": "pass^k estimator",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "never passing task credited by retries",
+      "mechanism": "pass@k estimator",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "pass@k extrapolated past the attempts run",
+      "mechanism": "sampling validation",
       "caught": true,
       "error": null
     },

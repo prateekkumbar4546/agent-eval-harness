@@ -16,6 +16,7 @@ from .graders import grade
 from .models import AgentResult, Task, ToolCall
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, TaskOutcome
+from .sampling import pass_at_k, pass_pow_k, summarise_sampling
 from .stats import compare_statistically, summarise_repeated
 
 
@@ -185,10 +186,27 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              _pattern_report("a", "PFP"),
              _pattern_report("a", "PPF"),
          ]).flaky_tasks == ["t1", "t2"]),
+        ("lucky pass presented as reliable", "pass^k estimator",
+         lambda: pass_at_k(5, 1, 5) == 1.0 and pass_pow_k(5, 1, 2) == 0.0),
+        ("never passing task credited by retries", "pass@k estimator",
+         lambda: summarise_sampling(
+             [_pattern_report("a", "PF"), _pattern_report("a", "PF"),
+              _pattern_report("a", "PF")], ks=[3]).never_passed_tasks == ["t1"]
+         and pass_at_k(3, 0, 3) == 0.0),
+        ("pass@k extrapolated past the attempts run", "sampling validation",
+         lambda: _raises_value_error(lambda: pass_at_k(5, 2, 10))),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),
     ]
+
+
+def _raises_value_error(fn: Callable[[], Any]) -> bool:
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
 
 
 def run_seeded_faults() -> dict[str, Any]:

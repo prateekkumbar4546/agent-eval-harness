@@ -5,6 +5,8 @@
     python -m agent_eval compare --baseline base.json --candidate cand.json
     python -m agent_eval compare --baseline base.json --candidate cand.json --stats
     python -m agent_eval stability --inputs run1.json run2.json run3.json
+    python -m agent_eval sample --suite examples/suites/smoke.json --agent good --attempts 5 --k 1 3 5
+    python -m agent_eval passk --inputs run1.json run2.json run3.json --k 1 3
     python -m agent_eval leaderboard --inputs a.json b.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
@@ -26,6 +28,7 @@ from .agents import AGENTS, AGENT_DESCRIPTIONS
 from .leaderboard import leaderboard_markdown, report_markdown
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, run_suite
+from .sampling import run_sampling, summarise_sampling
 from .seeded_faults import run_seeded_faults
 from .stats import compare_statistically, summarise_repeated
 from .suites import SuiteError, load_suite
@@ -82,6 +85,30 @@ def build_parser() -> argparse.ArgumentParser:
         "stability", help="summarise repeated runs and name flaky tasks")
     stability.add_argument("--inputs", nargs="+", required=True)
     stability.add_argument("--json", action="store_true", help="print JSON")
+
+    sample = sub.add_parser(
+        "sample", help="run a suite repeatedly and report pass@k and pass^k")
+    sample.add_argument("--suite", required=True)
+    sample.add_argument("--agent", default="good",
+                        help="example agent: " + ", ".join(sorted(AGENTS)))
+    sample.add_argument("--attempts", type=int, default=5,
+                        help="attempts per task; cost scales with this")
+    sample.add_argument("--k", type=int, nargs="+", default=None,
+                        help="k values to report, each at most --attempts "
+                             "(default: 1 and --attempts)")
+    sample.add_argument("--out", help="write the summary JSON here")
+    sample.add_argument("--reports-dir",
+                        help="save each attempt report JSON in this directory")
+    sample.add_argument("--json", action="store_true", help="print JSON")
+
+    passk = sub.add_parser(
+        "passk", help="pass@k and pass^k from saved repeated runs")
+    passk.add_argument("--inputs", nargs="+", required=True)
+    passk.add_argument("--k", type=int, nargs="+", default=None,
+                       help="k values to report, each at most the number "
+                            "of input runs (default: 1 and the run count)")
+    passk.add_argument("--out", help="write the summary JSON here")
+    passk.add_argument("--json", action="store_true", help="print JSON")
 
     board = sub.add_parser("leaderboard", help="rank saved runs as markdown")
     board.add_argument("--inputs", nargs="+", required=True)
@@ -190,6 +217,49 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(summary.to_dict(), indent=2))
             else:
                 print(summary.summary())
+            return 0
+
+        if args.command == "sample":
+            if args.agent not in AGENTS:
+                print(f"unknown agent {args.agent!r}; choose from {sorted(AGENTS)}",
+                      file=sys.stderr)
+                return 2
+            suite = load_suite(args.suite)
+            result = run_sampling(
+                AGENTS[args.agent], suite, attempts=args.attempts,
+                agent_name=args.agent, ks=args.k,
+                created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            if args.reports_dir:
+                directory = Path(args.reports_dir)
+                directory.mkdir(parents=True, exist_ok=True)
+                for i, attempt_report in enumerate(result.reports, 1):
+                    attempt_report.save(directory / f"attempt-{i}.json")
+                print(f"wrote {len(result.reports)} attempt reports to {directory}")
+            payload = result.summary.to_dict()
+            if args.out:
+                Path(args.out).write_text(json.dumps(payload, indent=2) + "\n",
+                                          encoding="utf-8")
+            if args.json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(result.summary.summary())
+                if args.out:
+                    print(f"wrote {args.out}")
+            return 0
+
+        if args.command == "passk":
+            reports = [RunReport.load(path) for path in args.inputs]
+            summary = summarise_sampling(reports, ks=args.k)
+            payload = summary.to_dict()
+            if args.out:
+                Path(args.out).write_text(json.dumps(payload, indent=2) + "\n",
+                                          encoding="utf-8")
+            if args.json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(summary.summary())
+                if args.out:
+                    print(f"wrote {args.out}")
             return 0
 
         if args.command == "leaderboard":

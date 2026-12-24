@@ -51,11 +51,22 @@ gate FAILED:
 - cost rose 9900.0% ($0.0003 to $0.0292), allowed 10.0%
 - p95 latency rose 200.0% (240.0ms to 720.0ms), allowed 50.0%
 
-seeded faults caught: 31/31
+sometimes on smoke v1: 5 attempts per task, 15 tasks
+  mean pass rate 0.600 (solved at least once: 15, always passed: 0, never passed: 0)
+  k=1: pass@1 0.600 (weighted 0.600), pass^1 0.600 (weighted 0.600)
+  k=3: pass@3 1.000 (weighted 1.000), pass^3 0.100 (weighted 0.100)
+  k=5: pass@5 1.000 (weighted 1.000), pass^5 0.000 (weighted 0.000)
+  observed cost $0.0009 for all attempts ($0.0002 per run)
+
+seeded faults caught: 34/34
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
-those two runs equal. The gate does not.
+those two runs equal. The gate does not. And an agent that is right
+three attempts in five solves everything given three tries
+(pass@3 1.000) while passing three production runs in a row only a
+tenth of the time (pass^3 0.100). Capability and reliability are
+different numbers; the demo prints both.
 
 ## Evaluating your own agent
 
@@ -281,6 +292,51 @@ it gets named instead of averaged away. In Python the same pieces
 are `compare_statistically`, `wilson_interval`, `mcnemar_exact_p`,
 and `summarise_repeated`.
 
+## pass@k and pass^k: capability is not reliability
+
+Repeated runs also answer the two questions a single pass rate
+cannot. If the agent gets k attempts and any success counts, how
+often does it solve the task? That is pass@k. If it runs k times in
+production and every run must pass, how often does it hold up? That
+is pass^k. An agent that passes a task once in five attempts has
+pass@5 of 1.0 on the observed attempts and pass^2 of 0.0. Both are
+true, and quoting only the first is how a lucky sample gets sold as
+a reliable system.
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval sample \
+    --suite examples/suites/smoke.json --agent good \
+    --attempts 5 --k 1 3 5
+good on smoke v1: 5 attempts per task, 15 tasks
+  mean pass rate 1.000 (solved at least once: 15, always passed: 15, never passed: 0)
+  k=1: pass@1 1.000 (weighted 1.000), pass^1 1.000 (weighted 1.000)
+  k=3: pass@3 1.000 (weighted 1.000), pass^3 1.000 (weighted 1.000)
+  k=5: pass@5 1.000 (weighted 1.000), pass^5 1.000 (weighted 1.000)
+  observed cost $0.0015 for all attempts ($0.0003 per run)
+```
+
+With n attempts at a task and c passes, the estimators are the
+standard combinatorial ones, pass@k = 1 - C(n-c, k) / C(n, k) and
+pass^k = C(c, k) / C(n, k), averaged over tasks (plain and weighted
+by task weight). They use every attempt instead of splitting n
+attempts into disjoint groups of k and discarding the remainder,
+and they are computed as a product of fractions so large n cannot
+overflow. A task that never passed earns no pass@k credit for being
+retried in the estimator, and k larger than n is an error, never an
+extrapolation: five attempts say nothing direct about pass@10.
+
+The summary always carries the observed cost of all attempts behind
+the estimate, plus cost per task solved at least once, because a
+pass@5 bought with five attempts is a different product decision
+than a pass@1. In Python: `run_sampling` runs the attempts and
+returns every attempt report with the summary, `summarise_sampling`
+works from saved reports (the `passk` command does the same from
+files), and `pass_at_k` / `pass_pow_k` are the per task estimators.
+Attempts are treated as independent draws at a fixed per task pass
+probability; if your attempts share state, retries change the
+prompt, or the agent learns between attempts, say so next to the
+number, because the estimator assumes they do not.
+
 ## Reports, traces, leaderboards
 
 - `run --out report.json` saves the full report: summary, per tag and
@@ -295,11 +351,15 @@ and `summarise_repeated`.
 - `stability --inputs a.json b.json c.json` summarises repeated runs
   and names flaky tasks. `compare --stats` adds intervals and a
   verdict to a gate comparison.
+- `sample --attempts 5 --k 1 3 5` runs a suite repeatedly and reports
+  pass@k and pass^k with the observed cost of all attempts.
+  `passk --inputs a.json b.json c.json` computes the same summary
+  from saved repeated runs.
 
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 31 seeded faults
+faults and check they are caught. `benchmark` runs 34 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -307,18 +367,19 @@ violations including a sum that does not conserve, leaked forbidden
 text, malformed JSON, cost and latency budget breaches, pass rate,
 cost, and latency regressions, a statistically significant
 regression, one flipped task in forty that must not be called a
-regression, a flaky task across repeated runs, and a vacuous
-contract.
+regression, a flaky task across repeated runs, a lucky pass
+presented as reliable, a never passing task credited by retries,
+pass@k extrapolated past the attempts run, and a vacuous contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 31/31 caught
+seeded faults: 34/34 caught
 ```
 
-Current result: 31 of 31 caught. `benchmarks/seeded_faults.py` writes
+Current result: 34 of 34 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -335,6 +396,11 @@ in a grader, and the benchmark names it.
   suite with near duplicate tasks will look more certain than it
   is. Compare like with like: same suite version, similar
   conditions.
+- pass@k and pass^k treat attempts as independent draws at a fixed
+  per task pass probability. Shared state between attempts, retries
+  that change the prompt, or an agent that adapts between attempts
+  break that assumption, and k beyond the attempts actually run is
+  refused rather than extrapolated.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -345,14 +411,14 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 177 tests in 0.9s
+Ran 203 tests in 1.0s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
-contracts, runner, accounting, regression, stats, leaderboard,
-seeded faults,
+contracts, runner, accounting, regression, stats, sampling,
+leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
