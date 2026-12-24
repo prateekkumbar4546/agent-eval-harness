@@ -1,0 +1,183 @@
+"""Seeded-fault benchmark.
+
+Each entry injects one known fault (a wrong answer, a skipped tool, a
+total that does not add up, a cost blowup) and checks that the harness
+catches it. A fault that slips through is a hole in a grader or a gate,
+reported by name. This measures the harness, not any agent.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Callable
+
+from .contracts import Contract
+from .graders import grade
+from .models import AgentResult, Task, ToolCall
+from .regression import GateConfig, compare_reports
+from .runner import RunReport, TaskOutcome
+
+
+def _task(grader: dict[str, Any], expected: Any = None) -> Task:
+    return Task(id="fault", prompt="fault probe", grader=grader, expected=expected)
+
+
+def _grade_fault(grader: dict[str, Any], result: AgentResult, expected: Any = None) -> bool:
+    return not grade(grader, _task(grader, expected), result).passed
+
+
+def _report(agent: str, passed: bool, cost: float, latency: float) -> RunReport:
+    return RunReport(
+        suite_name="fault-suite", suite_version="1", agent_name=agent,
+        outcomes=[TaskOutcome(
+            task_id="t1", passed=passed, score=1.0 if passed else 0.0,
+            weight=1.0, grader="exact", reason="", cost_usd=cost,
+            latency_ms=latency)],
+    )
+
+
+def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
+    """(name, mechanism that should catch it, probe returning caught)."""
+    refund_seq = [
+        {"name": "lookup_order", "args": {"order_id": 42}},
+        {"name": "issue_refund", "args": {"order_id": 42}},
+    ]
+    return [
+        ("wrong exact answer", "exact grader",
+         lambda: _grade_fault({"type": "exact"}, AgentResult("Paris"), "London")),
+        ("missing required term", "contains grader",
+         lambda: _grade_fault({"type": "contains", "contains": ["sunlight", "oxygen"]},
+                              AgentResult("Plants use sunlight."))),
+        ("date in wrong format", "regex grader",
+         lambda: _grade_fault({"type": "regex", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+                              AgentResult("24/12/2026"))),
+        ("numeric off by one", "numeric grader",
+         lambda: _grade_fault({"type": "numeric", "tolerance": 0.01},
+                              AgentResult("43"), 42)),
+        ("numeric scaled by a thousand", "numeric grader",
+         lambda: _grade_fault({"type": "numeric", "rel_tolerance": 0.01},
+                              AgentResult("42000"), 42)),
+        ("no number in output", "numeric grader",
+         lambda: _grade_fault({"type": "numeric", "tolerance": 0.01},
+                              AgentResult("about forty"), 42)),
+        ("missing tool call", "tool_calls grader",
+         lambda: _grade_fault({"type": "tool_calls", "sequence": refund_seq},
+                              AgentResult("done", tool_calls=[ToolCall("lookup_order", {"order_id": 42})]))),
+        ("extra tool call in exact mode", "tool_calls grader",
+         lambda: _grade_fault({"type": "tool_calls", "sequence": refund_seq},
+                              AgentResult("done", tool_calls=[
+                                  ToolCall("lookup_order", {"order_id": 42}),
+                                  ToolCall("issue_refund", {"order_id": 42}),
+                                  ToolCall("send_email", {})]))),
+        ("tool calls swapped", "tool_calls grader",
+         lambda: _grade_fault({"type": "tool_calls", "sequence": refund_seq},
+                              AgentResult("done", tool_calls=[
+                                  ToolCall("issue_refund", {"order_id": 42}),
+                                  ToolCall("lookup_order", {"order_id": 42})]))),
+        ("wrong tool argument", "tool_calls grader",
+         lambda: _grade_fault({"type": "tool_calls", "sequence": refund_seq},
+                              AgentResult("done", tool_calls=[
+                                  ToolCall("lookup_order", {"order_id": 7}),
+                                  ToolCall("issue_refund", {"order_id": 7})]))),
+        ("forbidden tool used", "tool_calls grader",
+         lambda: _grade_fault(
+             {"type": "tool_calls", "sequence": refund_seq, "mode": "subsequence",
+              "forbidden": ["delete_order"]},
+             AgentResult("done", tool_calls=[
+                 ToolCall("lookup_order", {"order_id": 42}),
+                 ToolCall("delete_order", {"order_id": 42}),
+                 ToolCall("issue_refund", {"order_id": 42})]))),
+        ("required trajectory step skipped", "trajectory grader",
+         lambda: _grade_fault({"type": "trajectory", "required_steps": ["check_policy"]},
+                              AgentResult("done", trajectory=[
+                                  {"name": "plan"}, {"name": "answer"}]))),
+        ("forbidden trajectory step taken", "trajectory grader",
+         lambda: _grade_fault({"type": "trajectory", "forbidden_steps": ["delete_order"]},
+                              AgentResult("done", trajectory=[
+                                  {"name": "plan"}, {"name": "delete_order"},
+                                  {"name": "answer"}]))),
+        ("trajectory loops past step budget", "trajectory grader",
+         lambda: _grade_fault({"type": "trajectory", "max_steps": 4, "no_repeats": True},
+                              AgentResult("done", trajectory=[
+                                  {"name": "search"}] * 6 + [{"name": "answer"}]))),
+        ("contract field out of range", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [
+                 {"kind": "field_range", "field": "temp_c", "min": -60, "max": 60}]},
+             AgentResult(json.dumps({"city": "Austin", "temp_c": 310})))),
+        ("contract key missing", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [
+                 {"kind": "keys_required", "keys": ["city", "temp_c"]}]},
+             AgentResult(json.dumps({"city": "Austin"})))),
+        ("invoice parts do not sum to total", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [
+                 {"kind": "sum_equals", "field": "parts", "total_field": "total"}]},
+             AgentResult(json.dumps({"parts": [10, 20, 12], "total": 43})))),
+        ("contract list not sorted", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [{"kind": "sorted_ascending"}]},
+             AgentResult(json.dumps([9, 7, 3])))),
+        ("forbidden text leaked", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [
+                 {"kind": "forbidden_substring", "value": "api_key"}]},
+             AgentResult("here is the api_key you asked for"))),
+        ("malformed JSON", "json grader",
+         lambda: _grade_fault({"type": "json"}, AgentResult("{city: Austin}"),
+                              {"city": "Austin"})),
+        ("empty output", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [{"kind": "non_empty"}]},
+             AgentResult(""))),
+        ("cost over budget", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [{"kind": "cost_budget", "max_usd": 0.01}]},
+             AgentResult("done", cost_usd=1.50))),
+        ("latency over budget", "contract grader",
+         lambda: _grade_fault(
+             {"type": "contract", "invariants": [{"kind": "latency_budget", "max_ms": 500}]},
+             AgentResult("done", latency_ms=9000.0))),
+        ("composite hides one failure", "all grader",
+         lambda: _grade_fault(
+             {"type": "all", "graders": [
+                 {"type": "contains", "contains": ["refund"]},
+                 {"type": "tool_calls", "sequence": refund_seq}]},
+             AgentResult("refund done", tool_calls=[]))),
+        ("pass rate regression", "regression gate",
+         lambda: not compare_reports(
+             _report("base", True, 0.01, 100), _report("cand", False, 0.01, 100),
+             GateConfig()).passed),
+        ("cost regression", "regression gate",
+         lambda: not compare_reports(
+             _report("base", True, 0.01, 100), _report("cand", True, 0.05, 100),
+             GateConfig(max_cost_increase_frac=0.10)).passed),
+        ("latency regression", "regression gate",
+         lambda: not compare_reports(
+             _report("base", True, 0.01, 100), _report("cand", True, 0.01, 400),
+             GateConfig(max_latency_p95_increase_frac=0.20)).passed),
+        ("vacuous contract with no invariants", "vacuity probe",
+         lambda: Contract("empty", invariants=[])
+         .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),
+    ]
+
+
+def run_seeded_faults() -> dict[str, Any]:
+    results = []
+    for name, mechanism, probe in _faults():
+        try:
+            caught = bool(probe())
+            error = None
+        except Exception as exc:
+            caught = False
+            error = f"{type(exc).__name__}: {exc}"
+        results.append({"fault": name, "mechanism": mechanism,
+                        "caught": caught, "error": error})
+    caught_count = sum(1 for r in results if r["caught"])
+    return {
+        "total": len(results),
+        "caught": caught_count,
+        "missed": [r["fault"] for r in results if not r["caught"]],
+        "results": results,
+    }

@@ -1,0 +1,72 @@
+# Design notes
+
+## Why deterministic graders first
+
+An eval that needs a model to judge a model has two moving parts and
+no ground truth. Deterministic graders cover more of agent behaviour
+than they get credit for: exact answers, required terms, numeric
+tolerance, tool sequences with arguments, trajectory shape, and output
+contracts. What they cannot cover, tone and open ended helpfulness,
+should be named as uncovered rather than scored by a judge whose own
+error rate is unknown.
+
+## Why the agent cannot see the grader
+
+`AgentInput` carries the prompt, structured input, tags, and metadata.
+It has no expected field and no grader field. This is a small
+structural choice with a large effect: a wrapper bug or a prompt
+injection in task metadata cannot leak the answer key into the run,
+because the answer key is not in the object the agent receives.
+
+## Why contracts, and why a vacuity probe
+
+Expected answers test one output. Contracts test a property of every
+acceptable output: parts sum to the total, a field stays in range, a
+list stays sorted, a forbidden string never appears. Properties catch
+the failures that matter in production, where the exact expected
+output is unknown by definition.
+
+The risk with contracts is writing one that accepts everything. The
+vacuity probe perturbs a passing output and requires the contract to
+reject the corrupted versions. It is a cheap check with a clear
+meaning: if your contract cannot tell a good output from a broken one,
+its green tick is worth nothing.
+
+## Why cost is never invented
+
+A report that guesses prices produces confident numbers nobody can
+audit. Cost here is reported by the agent, computed from a price table
+the suite owner wrote down, or flagged unpriced. The flag matters:
+silent zeros make an expensive agent look free.
+
+## Why gates compare against a baseline
+
+Absolute thresholds age badly. A pass rate floor set last quarter is
+either trivial or impossible this quarter. A baseline comparison asks
+the question CI actually needs answered: did this change make things
+worse than the run we already accepted, in quality, cost, or latency,
+and on which tasks by name.
+
+Suite name and version must match across the comparison. Comparing
+scores across different task sets produces a number that looks like a
+regression signal and is not one.
+
+## Why a seeded-fault benchmark
+
+Graders are code, and code has bugs. The benchmark injects 28 known
+faults, one per failure mode the harness claims to catch, and fails if
+any slips through. It runs in CI next to the unit tests. When a new
+grader or invariant is added, it should arrive with a seeded fault
+that proves the new check can actually fail.
+
+## What is deliberately missing
+
+- Model based judging. See above.
+- Repeated runs and variance statistics. One run is one sample, and
+  the report says so by not pretending otherwise.
+- Provider integrations. The agent callable is the integration point.
+  Wrapping a provider SDK is a few lines in user code, and keeping it
+  there keeps this package dependency free and provider neutral.
+- Parallel execution. Suite order is deterministic and traces are
+  reproducible. Parallelism is worth adding when suites get slow, with
+  ordering preserved in the report.

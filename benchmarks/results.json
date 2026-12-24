@@ -1,0 +1,175 @@
+{
+  "total": 28,
+  "caught": 28,
+  "missed": [],
+  "results": [
+    {
+      "fault": "wrong exact answer",
+      "mechanism": "exact grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "missing required term",
+      "mechanism": "contains grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "date in wrong format",
+      "mechanism": "regex grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "numeric off by one",
+      "mechanism": "numeric grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "numeric scaled by a thousand",
+      "mechanism": "numeric grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "no number in output",
+      "mechanism": "numeric grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "missing tool call",
+      "mechanism": "tool_calls grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "extra tool call in exact mode",
+      "mechanism": "tool_calls grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "tool calls swapped",
+      "mechanism": "tool_calls grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "wrong tool argument",
+      "mechanism": "tool_calls grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "forbidden tool used",
+      "mechanism": "tool_calls grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "required trajectory step skipped",
+      "mechanism": "trajectory grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "forbidden trajectory step taken",
+      "mechanism": "trajectory grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "trajectory loops past step budget",
+      "mechanism": "trajectory grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "contract field out of range",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "contract key missing",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "invoice parts do not sum to total",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "contract list not sorted",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "forbidden text leaked",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "malformed JSON",
+      "mechanism": "json grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "empty output",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "cost over budget",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "latency over budget",
+      "mechanism": "contract grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "composite hides one failure",
+      "mechanism": "all grader",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "pass rate regression",
+      "mechanism": "regression gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "cost regression",
+      "mechanism": "regression gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "latency regression",
+      "mechanism": "regression gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "vacuous contract with no invariants",
+      "mechanism": "vacuity probe",
+      "caught": true,
+      "error": null
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+title: "agent-eval-harness: evals for agents that fail loudly"
+message: "If you use this software, please cite it as below."
+type: software
+authors:
+  - family-names: Kumbar
+    given-names: Prateek
+abstract: "Eval harness for agents: JSON task suites, deterministic graders for answers, tool calls, trajectories and output contracts, cost and latency accounting, regression gates against a baseline, seeded-fault benchmark, and markdown leaderboards. Standard library only."
+version: 0.1.0
+date-released: 2026-12-24
+license: MIT
+keywords:
+  - agents
+  - evaluation
+  - evals
+  - genai
+  - regression-testing

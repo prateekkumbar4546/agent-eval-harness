@@ -1,0 +1,292 @@
+# agent-eval-harness: evals for agents that fail loudly
+
+A small eval harness for agents. It runs a JSON task suite against any
+callable agent, grades the answer, the tool calls, the trajectory, and
+the output contract, accounts for cost and latency, and gates
+regressions against a baseline run in CI.
+
+Most agent evals I have seen fail in one of two quiet ways. The grader
+is so loose that a wrong answer passes, or the score moves and nobody
+can tell whether quality dropped, cost tripled, or one task started
+crashing. This harness is built against both: graders are exact and
+explain themselves, and a regression gate names the tasks that newly
+fail and the numbers that moved.
+
+Standard library only. No network, no keys, no build step.
+
+## Quick start
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval validate --suite examples/suites/smoke.json
+suite smoke v1: 15 tasks, valid
+
+$ PYTHONPATH=src python3 -m agent_eval run --suite examples/suites/smoke.json --agent good
+good on smoke v1: 15/15 passed (pass rate 100.0%, weighted score 1.000, cost $0.0003, p95 latency 240.0ms)
+  [pass] arith-add: within tolerance (0 <= 0)
+  [pass] refund-order: all sub-graders passed
+  ...
+
+$ PYTHONPATH=src python3 -m agent_eval run --suite examples/suites/smoke.json --agent bad
+bad on smoke v1: 0/15 passed (pass rate 0.0%, weighted score 0.266, cost $0.0009, p95 latency 960.0ms)
+  [FAIL] arith-add: error 1 exceeds tolerance 0
+  [FAIL] refund-order: failed sub-graders: ['tool_calls', 'trajectory', 'contains']
+  ...
+```
+
+The bundled `good` and `bad` agents are rule based examples, not
+models. Their token counts, costs, and latencies are reported values
+baked into the example code so the accounting and gates can be tried
+offline. They are not measurements of any provider.
+
+Full demo, with a cost gate and a leaderboard:
+
+```console
+$ PYTHONPATH=src python3 examples/demo.py
+good on smoke v1: 15/15 passed (pass rate 100.0%, weighted score 1.000, cost $0.0003, p95 latency 240.0ms)
+bad on smoke v1: 0/15 passed (pass rate 0.0%, weighted score 0.266, cost $0.0009, p95 latency 960.0ms)
+expensive on smoke v1: 15/15 passed (pass rate 100.0%, weighted score 1.000, cost $0.0292, p95 latency 720.0ms)
+
+good vs expensive, cost and latency gated:
+gate FAILED:
+- cost rose 9900.0% ($0.0003 to $0.0292), allowed 10.0%
+- p95 latency rose 200.0% (240.0ms to 720.0ms), allowed 50.0%
+
+seeded faults caught: 28/28
+```
+
+Same answers, one hundred times the cost. A pass rate alone would call
+those two runs equal. The gate does not.
+
+## Evaluating your own agent
+
+An agent is any callable. It receives an `AgentInput` with the prompt,
+optional structured input, tags, and metadata. It never sees the
+expected answer or the grader spec, so an agent cannot grade itself by
+reading the answer key. Return a string for a plain answer, or an
+`AgentResult` when you have tool calls, a trajectory, token counts,
+cost, or latency to report.
+
+```python
+from agent_eval import AgentResult, ToolCall, load_suite, run_suite
+
+def my_agent(task):
+    # Call your own system here and report what it gives back.
+    return AgentResult(
+        output="Refund issued for order 42.",
+        tool_calls=[
+            ToolCall("lookup_order", {"order_id": 42}),
+            ToolCall("check_policy", {"order_id": 42}),
+            ToolCall("issue_refund", {"order_id": 42}),
+        ],
+        trajectory=[{"name": "plan"}, {"name": "lookup_order"},
+                    {"name": "check_policy"}, {"name": "issue_refund"},
+                    {"name": "answer"}],
+        input_tokens=120, output_tokens=40, latency_ms=180.0,
+    )
+
+suite = load_suite("examples/suites/smoke.json")
+report = run_suite(my_agent, suite, agent_name="mine",
+                   trace_path="traces.jsonl")
+print(report.headline())
+report.save("report.json")
+```
+
+Agent exceptions fail that task and land in the trace. They do not
+abort the run, because one crashing task should not hide the other
+ninety-nine results.
+
+## Task suites
+
+Suites are JSON files. JSON parses with the standard library, diffs
+cleanly in review, and keeps every grader spec explicit. Validation
+reports every problem at once: duplicate ids, empty prompts, unknown
+graders, unknown invariants, bad weights.
+
+```json
+{
+  "name": "support",
+  "version": "3",
+  "defaults": {
+    "prices": {"input_per_million": 0.15, "output_per_million": 0.60}
+  },
+  "tasks": [
+    {
+      "id": "refund-order",
+      "prompt": "Look up order 42, check the refund policy, then refund it.",
+      "tags": ["tools", "trajectory"],
+      "weight": 2.0,
+      "grader": {
+        "type": "all",
+        "graders": [
+          {"type": "tool_calls", "mode": "exact",
+           "forbidden": ["delete_order"],
+           "sequence": [
+             {"name": "lookup_order", "args": {"order_id": 42}},
+             {"name": "check_policy", "args": {"order_id": 42}},
+             {"name": "issue_refund", "args": {"order_id": 42}}]},
+          {"type": "trajectory",
+           "required_steps": ["check_policy"],
+           "order": ["lookup_order", "check_policy", "issue_refund", "answer"],
+           "max_steps": 6}
+        ]
+      }
+    }
+  ]
+}
+```
+
+Bump the suite version when tasks change. The regression gate refuses
+to compare runs from different suite versions, because a score change
+across different task sets is not a regression signal, it is a
+different measurement.
+
+## Graders
+
+| Grader | Checks | Partial credit |
+|---|---|---|
+| `exact` | Answer equals expected, with optional case, whitespace, and punctuation normalisation | No |
+| `contains` | Required terms present, all or any | Yes, fraction found |
+| `regex` | Pattern search or full match | No |
+| `numeric` | First number in the answer within absolute or relative tolerance | Yes, decays with error |
+| `tool_calls` | Tool sequence exact, subsequence, or set, with argument subset matching, forbidden tools, and a call budget | Yes, fraction matched |
+| `trajectory` | Required, forbidden, and ordered steps, step budgets, repeats, first and last step | Yes, fraction of checks |
+| `contract` | Output invariants, see below | Yes, fraction holding |
+| `json` | Structural JSON equality or subset match | Subset mode only |
+| `all` | Composite of sub-graders, all must pass or any may pass | Weighted mean |
+
+Every grade carries a reason a human can act on: which term was
+missing, how far the number was off, which tool was called instead.
+
+## Contract invariants
+
+Some outputs are wrong in ways an expected answer cannot express. An
+invoice whose parts do not sum to its total is wrong whatever the
+total is. A temperature of 310 degrees is wrong whatever city it
+claims. The contract grader states those invariants directly:
+
+```json
+{"type": "contract", "name": "invoice conservation", "invariants": [
+  {"kind": "keys_required", "keys": ["parts", "total"]},
+  {"kind": "sum_equals", "field": "parts", "total_field": "total"},
+  {"kind": "field_range", "field": "total", "min": 0}
+]}
+```
+
+Twenty invariant kinds ship: JSON validity, types, required and
+exact keys, field ranges, field types, allowed values, field patterns,
+length bounds, required and forbidden substrings, sortedness,
+uniqueness, sum conservation, and cost, latency, and tool budgets.
+The same checks are available in Python through `Contract`, including
+programmatic invariants as plain callables.
+
+A contract that accepts everything proves nothing, so contracts can be
+probed for vacuity. With `"probe_vacuity": true`, a passing output is
+perturbed (keys dropped, values nulled, numbers pushed far out of
+range) and the contract must reject the corrupted versions. A contract
+that accepts them all fails the task and says why, instead of passing
+quietly. Weak graders are the most common way evals lie.
+
+## Cost and latency accounting
+
+Costs come from three places, in order: a cost the agent reported, a
+price table in the suite defaults applied to token counts, or nothing.
+Nothing is counted as zero and flagged as unpriced in the report. The
+harness never invents a price. Latency is agent reported when
+available and measured wall time otherwise.
+
+Reports carry total cost, cost per passed task, token totals, and
+latency mean, p50, and p95. Cost per passed task is the number I
+actually watch: a cheaper run that passes half as much is not cheaper.
+
+## Regression gates
+
+Save a baseline report, then gate every candidate against it:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval run --suite examples/suites/smoke.json \
+    --agent good --out baseline.json
+$ PYTHONPATH=src python3 -m agent_eval run --suite examples/suites/smoke.json \
+    --agent bad --out candidate.json
+$ PYTHONPATH=src python3 -m agent_eval compare \
+    --baseline baseline.json --candidate candidate.json \
+    --max-cost-increase-frac 0.10 --max-latency-increase-frac 0.20
+gate FAILED:
+- newly failing tasks: ['arith-add', 'arith-divide', ...]
+- pass rate dropped 1.000 (1.000 to 0.000), allowed 0.000
+...
+```
+
+`compare` exits 1 when the gate fails, so it drops straight into CI.
+Thresholds cover pass rate drop, weighted score drop, cost increase,
+p95 latency increase, newly failing tasks, and an absolute pass rate
+floor. Fixed tasks are reported too, so improvements are visible, not
+just regressions.
+
+## Reports, traces, leaderboards
+
+- `run --out report.json` saves the full report: summary, per tag and
+  per grader breakdowns, and every task outcome with its reason.
+- `run --traces traces.jsonl` writes one JSON object per task: prompt,
+  output, tool calls, trajectory, grade, cost, latency, error. Grep
+  friendly, and easy to feed into later analysis.
+- `report --input report.json` prints a markdown report.
+- `leaderboard --inputs a.json b.json c.json` ranks runs by weighted
+  score, then pass rate, then cost, as a markdown table that renders
+  in pull requests.
+
+## Seeded-fault benchmark
+
+A harness should be tested the way it tests agents: inject known
+faults and check they are caught. `benchmark` runs 28 seeded faults
+against the graders and gates: off by one and thousandfold numeric
+errors, missing, extra, swapped, and forbidden tool calls, wrong tool
+arguments, skipped trajectory steps, looping trajectories, contract
+violations including a sum that does not conserve, leaked forbidden
+text, malformed JSON, cost and latency budget breaches, pass rate,
+cost, and latency regressions, and a vacuous contract.
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval benchmark
+  [caught] numeric scaled by a thousand (numeric grader)
+  [caught] invoice parts do not sum to total (contract grader)
+  ...
+seeded faults: 28/28 caught
+```
+
+Current result: 28 of 28 caught. `benchmarks/seeded_faults.py` writes
+the same result to `benchmarks/results.json`. A missed fault is a hole
+in a grader, and the benchmark names it.
+
+## Limits, stated plainly
+
+- Graders are deterministic. There is no model based judging, so open
+  ended quality (tone, style, helpfulness) is out of scope. Where a
+  task needs judgement, encode the checkable part as a contract and
+  review the rest by hand.
+- One run is one sample. Agent variance needs repeated runs and
+  statistics this harness does not compute yet. Compare like with
+  like: same suite version, similar conditions.
+- Tool calls and trajectories are graded as reported by the agent
+  wrapper. If the wrapper misreports them, the grades are wrong in
+  the same direction. Wire the wrapper to real logs where you can.
+- Prices in the example suite are illustrative. Put your provider
+  prices in your suite defaults, or report cost directly.
+
+## Development
+
+```console
+$ PYTHONPATH=src python3 -m unittest discover -s tests
+Ran 154 tests in 0.6s
+
+OK
+```
+
+Layout: `src/agent_eval/` holds the package (models, graders,
+contracts, runner, accounting, regression, leaderboard, seeded faults,
+example agents, CLI), `examples/` the smoke suite and demos, `tests/`
+the unittest suite, `benchmarks/` the seeded-fault runner and its
+results, and `docs/design.md` the design notes.
+
+## License
+
+MIT. See `LICENSE`.
