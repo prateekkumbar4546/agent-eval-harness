@@ -18,6 +18,7 @@ from .models import AgentResult, Task, ToolCall
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
+from .slices import compare_slices
 from .stats import compare_statistically, summarise_repeated
 
 
@@ -48,6 +49,49 @@ def _pattern_report(agent: str, pattern: str) -> RunReport:
             score=1.0 if c == "P" else 0.0, weight=1.0,
             grader="exact", reason="") for i, c in enumerate(pattern)],
     )
+
+
+def _tagged_report(agent: str, spec: list) -> RunReport:
+    """spec: list of (task_id, passed, tag)."""
+    return RunReport(
+        suite_name="fault-suite", suite_version="1", agent_name=agent,
+        outcomes=[TaskOutcome(
+            task_id=task_id, passed=passed,
+            score=1.0 if passed else 0.0, weight=1.0,
+            grader="exact", reason="", tags=[tag])
+            for task_id, passed, tag in spec],
+    )
+
+
+def _masked_slice_pair():
+    """Headline improves while the payments slice collapses."""
+    base, cand = [], []
+    for i in range(10):
+        base.append((f"pay{i}", True, "payments"))
+        cand.append((f"pay{i}", i < 2, "payments"))
+    for i in range(30):
+        base.append((f"misc{i}", i < 20, "misc"))
+        cand.append((f"misc{i}", True, "misc"))
+    return _tagged_report("base", base), _tagged_report("cand", cand)
+
+
+def _many_slices_pair():
+    """One slice flips 6-0 among nine quiet slices.
+
+    The raw McNemar p-value for 6 regressions and no improvements is
+    under 0.05, so an uncorrected per-slice test calls it a
+    regression. Across ten tested slices that is the false alarm
+    rate doing its work, and Holm correction must refuse it.
+    """
+    base, cand = [], []
+    for i in range(6):
+        base.append((f"hot{i}", True, "hot"))
+        cand.append((f"hot{i}", False, "hot"))
+    for tag in range(9):
+        for i in range(4):
+            base.append((f"s{tag}t{i}", True, f"slice{tag}"))
+            cand.append((f"s{tag}t{i}", True, f"slice{tag}"))
+    return _tagged_report("base", base), _tagged_report("cand", cand)
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -242,6 +286,22 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
                  [_pattern_report("a", "P"), _pattern_report("a", "P"),
                   _pattern_report("a", "F")], ks=[1])
              .tasks[0].pass_rate_ci)),
+        ("slice regression masked by an improving headline",
+         "slice comparison",
+         lambda: compare_slices(
+             *_masked_slice_pair(), resamples=500,
+             seed=3).masked_regressions == ["payments"]),
+        ("one noisy slice among many called a regression",
+         "Holm correction",
+         lambda: compare_slices(
+             *_many_slices_pair(), resamples=500,
+             seed=3).regressed_slices == []),
+        ("retagged task compared as if nothing changed",
+         "slice comparison",
+         lambda: _raises_value_error(lambda: compare_slices(
+             _tagged_report("base", [("t0", True, "payments")]),
+             _tagged_report("cand", [("t0", True, "billing")]),
+             resamples=500))),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),

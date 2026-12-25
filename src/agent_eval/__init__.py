@@ -34,6 +34,7 @@ from .sampling import (
     summarise_sampling,
 )
 from .seeded_faults import run_seeded_faults
+from .slices import SliceComparison, SliceSummary, compare_slices, holm_adjust, slices_markdown
 from .stats import (
     RepeatedSummary,
     StatisticalComparison,
@@ -45,24 +46,25 @@ from .stats import (
 )
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
     "CategorySummary", "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "PriceTable",
-    "RepeatedSummary", "RunReport", "SamplingResult", "SamplingSummary",
+    "RepeatedSummary", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskSampling", "TaskStability",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
     "bad_agent", "check_invariant", "classify_failure", "compare_reports",
-    "compare_statistically", "empty_agent",
+    "compare_slices", "compare_statistically", "empty_agent",
     "expensive_agent", "extract_number", "failures_markdown", "good_agent",
-    "grade",
+    "grade", "holm_adjust",
     "leaderboard_markdown", "load_suite", "mcnemar_exact_p", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",
     "report_markdown", "run_sampling", "run_seeded_faults", "run_suite",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
-    "summarise_failures", "summarise_sampling", "validate_suite",
+    "slices_markdown", "summarise_failures", "summarise_sampling",
+    "validate_suite",
     "wilson_interval", "__version__",
 ]

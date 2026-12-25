@@ -70,7 +70,13 @@ why the bad agent failed, by cause:
   trajectory: 0 (0.0% of failures, weighted 0.0%, any-category 2) tasks: refund-order, search-and-summarise
 primary counts add up to the failure total; any-category counts include secondary causes
 
-seeded faults caught: 39/39
+good vs bad by tag slice (Holm-adjusted verdicts):
+  arithmetic: 3/3 to 0/3 (delta -1.000, Holm p = 1.0000) inconclusive
+  json: 4/4 to 0/4 (delta -1.000, Holm p = 1.0000) inconclusive
+  ...
+  masked regressions: []
+
+seeded faults caught: 42/42
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -81,7 +87,13 @@ tenth of the time (pass^3 0.100). Capability and reliability are
 different numbers; the demo prints both. So does the failure mix: the
 bad agent fails everything, but mostly by answering wrongly, with one
 forbidden action buried in the list. Those need different fixes, and
-the taxonomy below keeps them separate.
+the taxonomy below keeps them separate. The slice lines look odd at
+first: every tag fell to zero, yet no slice verdict says regression.
+Nine tags of one to four tasks each cannot prove much on their own
+once the nine tests are corrected together, and the slice section
+below explains why the verdict refuses to pretend otherwise. The
+whole-suite comparison above has no such problem: fifteen flips one
+way is decisive.
 
 ## Evaluating your own agent
 
@@ -315,6 +327,61 @@ and `passk`, and a value outside (0, 1) is an error. In Python the
 same pieces are `compare_statistically`, `wilson_interval`,
 `mcnemar_exact_p`, and `summarise_repeated`.
 
+## Slice comparison: the headline can hide a broken tag
+
+An overall pass rate averages every task together, so a candidate can
+hold the headline flat, or even improve it, while one slice of the
+suite collapses. Ten payment tasks going from all passing to two
+passing is an incident; averaged into a suite where everything else
+got better, it reads as progress. `slices` compares two saved runs
+tag by tag:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval slices \
+    --baseline baseline.json --candidate candidate.json
+slices (2 tags tested, 95% intervals, 2000 bootstrap resamples, seed 0, Holm-adjusted p-values):
+  overall pass rate 0.750 to 0.800 (delta +0.050)
+  payments: 10/10 to 2/10 (delta -0.800, paired bootstrap -1.000 to -0.500, McNemar p = 0.0078, Holm p = 0.0078) verdict: regression
+    regressed tasks: ['pay2', 'pay3', ...]
+  misc: 20/30 to 30/30 (delta +0.333, paired bootstrap +0.167 to +0.500, McNemar p = 0.0020, Holm p = 0.0039) verdict: improvement
+  masked regressions: ['payments'] regressed while the overall pass rate did not drop
+```
+
+The headline improved five points and the payments slice still fell
+off a cliff. That combination gets its own name, a masked
+regression, because it is exactly what a headline gate waves
+through. `--fail-on-slice-regression` makes CI exit 1 on any
+regressed slice, masked or not.
+
+Slicing creates its own trap. Test twenty tags at a 5% level and
+one will usually look significant by chance alone, so raw per-slice
+p-values would manufacture a regression alarm on most runs. Each
+slice therefore carries two p-values: the exact McNemar p-value on
+its flipped tasks, and a Holm-adjusted version that corrects the
+whole family of slice tests together. Only the adjusted value can
+earn a `regression` or `improvement` verdict. A slice that flips
+6 tasks one way among nine quiet slices has a raw p of 0.031 and a
+Holm p of 0.31, and its verdict stays `inconclusive`, as it should.
+Holm needs no independence assumption, which matters here because a
+task with two tags sits in two slices. The paired bootstrap interval
+for each slice delta is reported alongside, seeded per tag so adding
+another slice cannot move an existing slice's interval.
+
+A task with no tags lands in an `(untagged)` slice, matching the
+per-tag breakdown in run reports. Tags must be identical across the
+two runs: a retagged task is a different measurement, so it is an
+error that tells you to bump the suite version, not a silent
+reshuffle. `--min-tasks` excludes tiny tags from the tested family
+(they are listed as excluded, not dropped quietly), `--json` and
+`--markdown` give machine readable and pull-request forms. In
+Python: `compare_slices`, `holm_adjust`, `slices_markdown`.
+
+One limit to keep in mind: the correction pays for the tags you
+test, not for tags you invent after seeing where the failures are.
+Slice on tags the suite already carries. A tag drawn around the
+failures afterwards will look significant no matter what correction
+is applied, because the selection happened outside the test.
+
 ## pass@k and pass^k: capability is not reliability
 
 Repeated runs also answer the two questions a single pass rate
@@ -431,13 +498,15 @@ the table.
   verdict to a gate comparison.
 - `sample --attempts 5 --k 1 3 5` runs a suite repeatedly and reports
   pass@k and pass^k with the observed cost of all attempts.
+- `slices --baseline a.json --candidate b.json` compares runs tag by
+  tag with Holm-adjusted verdicts and names masked regressions.
   `passk --inputs a.json b.json c.json` computes the same summary
   from saved repeated runs.
 
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 39 seeded faults
+faults and check they are caught. `benchmark` runs 42 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -451,17 +520,20 @@ pass@k extrapolated past the attempts run, an agent crash counted as
 a wrong answer, a forbidden tool buried in a composite failure, a
 cost budget breach hidden as a contract violation, three clean runs
 presented as proven reliability, a flaky rate from three runs
-presented as pinned down, and a vacuous contract.
+presented as pinned down, a slice regression masked by an improving
+headline, one noisy slice among many that must not be called a
+regression, a retagged task compared as if nothing changed, and a
+vacuous contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 39/39 caught
+seeded faults: 42/42 caught
 ```
 
-Current result: 39 of 39 caught. `benchmarks/seeded_faults.py` writes
+Current result: 42 of 42 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -489,6 +561,11 @@ in a grader, and the benchmark names it.
   category is a precedence choice, not a root cause analysis: it
   names the most urgent recorded cause, and the any-category counts
   carry the rest.
+- Slice verdicts correct for the tags tested, not for tags chosen
+  after seeing the failures, and overlapping tags mean slices share
+  tasks. Small slices will often read `inconclusive` even when every
+  task flipped; that is the evidence at that size, and the fix is
+  more tasks in the slice or a coarser tag, not a raw p-value.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -499,14 +576,14 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 235 tests in 1.2s
+Ran 259 tests in 8.3s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
-failures, leaderboard, seeded faults,
+failures, slices, leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

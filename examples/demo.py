@@ -1,5 +1,5 @@
 """End to end demo: run three agents, gate one, sample one, classify
-failures, leaderboard.
+failures, compare tag slices, leaderboard.
 
 Run from the repo root:
 
@@ -9,7 +9,8 @@ Run from the repo root:
 from pathlib import Path
 
 from agent_eval import (
-    AGENTS, AgentResult, GateConfig, compare_reports, leaderboard_markdown,
+    AGENTS, AgentResult, GateConfig, compare_reports, compare_slices,
+    leaderboard_markdown,
     load_suite, run_sampling, run_seeded_faults, run_suite,
     summarise_failures,
 )
@@ -52,6 +53,16 @@ def main() -> None:
     print()
     print("why the bad agent failed, by cause:")
     print(summarise_failures([reports[1]]).summary())
+
+    print()
+    print("good vs bad by tag slice (Holm-adjusted verdicts):")
+    slices = compare_slices(reports[0], reports[1])
+    for item in slices.slices:
+        print(f"  {item.tag}: {item.baseline_passed}/{item.tasks} to "
+              f"{item.candidate_passed}/{item.tasks} "
+              f"(delta {item.pass_rate_delta:+.3f}, "
+              f"Holm p = {item.mcnemar_p_holm:.4f}) {item.verdict}")
+    print(f"  masked regressions: {slices.masked_regressions}")
 
     print()
     faults = run_seeded_faults()

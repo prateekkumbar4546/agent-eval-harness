@@ -53,7 +53,7 @@ regression signal and is not one.
 
 ## Why a seeded-fault benchmark
 
-Graders are code, and code has bugs. The benchmark injects 39 known
+Graders are code, and code has bugs. The benchmark injects 42 known
 faults, one per failure mode the harness claims to catch, and fails if
 any slips through. It runs in CI next to the unit tests. When a new
 grader or invariant is added, it should arrive with a seeded fault
@@ -123,3 +123,20 @@ about a failure nobody has understood yet.
 - Parallel execution. Suite order is deterministic and traces are
   reproducible. Parallelism is worth adding when suites get slow, with
   ordering preserved in the report.
+
+## Why slice verdicts use Holm correction
+
+Comparing tag by tag is how a collapsed slice gets caught when the
+headline improves. It is also how false alarms get manufactured:
+enough tags tested at a 5% level and one crosses it by chance on
+most runs. A gate that cries wolf gets muted, and then it catches
+nothing. So the raw per-slice p-value is reported for reading, but
+the verdict needs the Holm-adjusted p-value, which corrects the
+family of slice tests together and holds the chance of any false
+alarm across the family at the chosen level. Holm was picked over
+Bonferroni because it is uniformly more powerful at the same family
+error rate, and over false-discovery-rate methods because a CI gate
+wants the stricter promise: no false regression verdicts across the
+tags, not a tolerated share of them. It also needs no independence
+assumption, and slices here are not independent, since a task with
+two tags sits in two slices.

@@ -9,6 +9,7 @@
     python -m agent_eval passk --inputs run1.json run2.json run3.json --k 1 3
     python -m agent_eval leaderboard --inputs a.json b.json
     python -m agent_eval failures --inputs a.json b.json
+    python -m agent_eval slices --baseline base.json --candidate cand.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
 
@@ -32,6 +33,7 @@ from .regression import GateConfig, compare_reports
 from .runner import RunReport, run_suite
 from .sampling import run_sampling, summarise_sampling
 from .seeded_faults import run_seeded_faults
+from .slices import compare_slices, slices_markdown
 from .stats import compare_statistically, summarise_repeated
 from .suites import SuiteError, load_suite
 
@@ -130,6 +132,26 @@ def build_parser() -> argparse.ArgumentParser:
     failures.add_argument("--markdown", action="store_true",
                           help="print a markdown table")
     failures.add_argument("--out", help="write output here instead of stdout")
+
+
+    slices = sub.add_parser(
+        "slices", help="compare two runs tag by tag, with Holm correction")
+    slices.add_argument("--baseline", required=True)
+    slices.add_argument("--candidate", required=True)
+    slices.add_argument("--confidence", type=float, default=0.95)
+    slices.add_argument("--resamples", type=int, default=2000)
+    slices.add_argument("--seed", type=int, default=0,
+                        help="bootstrap seed, fixed so CI results reproduce")
+    slices.add_argument("--min-tasks", type=int, default=1,
+                        help="exclude tags with fewer tasks than this")
+    slices.add_argument("--json", action="store_true", help="print JSON")
+    slices.add_argument("--markdown", action="store_true",
+                        help="print a markdown table")
+    slices.add_argument("--out", help="write output here instead of stdout")
+    slices.add_argument("--fail-on-slice-regression", action="store_true",
+                        help="exit 1 when any tag regresses after Holm "
+                             "correction, even if the overall pass rate "
+                             "held or improved")
 
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
@@ -294,6 +316,25 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 text = summary.summary() + "\n"
             _write_or_print(text, args.out)
+            return 0
+
+
+        if args.command == "slices":
+            baseline = RunReport.load(args.baseline)
+            candidate = RunReport.load(args.candidate)
+            summary = compare_slices(
+                baseline, candidate, confidence=args.confidence,
+                resamples=args.resamples, seed=args.seed,
+                min_tasks=args.min_tasks)
+            if args.json:
+                text = json.dumps(summary.to_dict(), indent=2) + "\n"
+            elif args.markdown:
+                text = slices_markdown(summary)
+            else:
+                text = summary.summary() + "\n"
+            _write_or_print(text, args.out)
+            if args.fail_on_slice_regression and summary.regressed_slices:
+                return 1
             return 0
 
         if args.command == "benchmark":

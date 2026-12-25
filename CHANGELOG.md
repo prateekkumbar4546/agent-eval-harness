@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.6.0 (2026-12-25)
+
+Slice comparison by tag. An overall pass rate averages every task
+together, so a candidate could improve the headline while one slice
+of the suite collapsed, and no gate here would say so. Slicing by
+tag fixes that and immediately creates the opposite problem: test
+twenty tags at a 5% level and one usually looks significant by
+chance, so raw per-slice p-values would manufacture alarms.
+
+- `slices` command and `compare_slices`: per-tag paired comparison
+  of two saved runs, with baseline and candidate pass rates, the
+  delta with a paired bootstrap interval (seeded per tag), flipped
+  tasks by name, score delta, and an exact McNemar p-value per
+  slice. Slices sort worst delta first. A task with several tags
+  counts in each of its slices; untagged tasks form an
+  `(untagged)` slice.
+- Holm-adjusted p-values across the tested tags, and only the
+  adjusted value can earn a `regression` or `improvement` verdict.
+  A slice flipping 6 tasks one way among nine quiet slices has a
+  raw p of 0.031, a Holm p of 0.31, and an `inconclusive` verdict.
+  `holm_adjust` is exported for reuse.
+- Masked regressions are named: a slice that regressed after
+  correction while the overall pass rate held or improved, the
+  case a headline gate waves through. In the seeded example the
+  headline improves 0.750 to 0.800 while payments falls 10/10 to
+  2/10 (Holm p 0.0078). `--fail-on-slice-regression` exits 1 on
+  any regressed slice; `--json` and `--markdown` forms included.
+- Tags must match across the two runs. A retagged task is an error
+  pointing at a suite version bump, not a silent reshuffle.
+  `--min-tasks` excludes tiny tags from the tested family and lists
+  them as excluded.
+- Seeded-fault benchmark grows to 42 faults: a masked slice
+  regression, one noisy slice among many, and a retagged task
+  must all be caught. 42 of 42 caught.
+- 259 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.5.0 (2026-12-25)
 
 Per task pass rate intervals. Repeated runs gave each task a point

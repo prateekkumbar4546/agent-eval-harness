@@ -1,6 +1,6 @@
 {
-  "total": 39,
-  "caught": 39,
+  "total": 42,
+  "caught": 42,
   "missed": [],
   "results": [
     {
@@ -228,6 +228,24 @@
     {
       "fault": "flaky rate from three runs presented as pinned down",
       "mechanism": "per task Wilson interval",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "slice regression masked by an improving headline",
+      "mechanism": "slice comparison",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one noisy slice among many called a regression",
+      "mechanism": "Holm correction",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "retagged task compared as if nothing changed",
+      "mechanism": "slice comparison",
       "caught": true,
       "error": null
     },
