@@ -8,6 +8,7 @@
     python -m agent_eval sample --suite examples/suites/smoke.json --agent good --attempts 5 --k 1 3 5
     python -m agent_eval passk --inputs run1.json run2.json run3.json --k 1 3
     python -m agent_eval leaderboard --inputs a.json b.json
+    python -m agent_eval failures --inputs a.json b.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
 
@@ -25,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .agents import AGENTS, AGENT_DESCRIPTIONS
+from .failures import failures_markdown, summarise_failures
 from .leaderboard import leaderboard_markdown, report_markdown
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, run_suite
@@ -114,6 +116,14 @@ def build_parser() -> argparse.ArgumentParser:
     board.add_argument("--inputs", nargs="+", required=True)
     board.add_argument("--title", default="Leaderboard")
     board.add_argument("--out", help="write markdown here instead of stdout")
+
+    failures = sub.add_parser(
+        "failures", help="classify failures across saved runs by cause")
+    failures.add_argument("--inputs", nargs="+", required=True)
+    failures.add_argument("--json", action="store_true", help="print JSON")
+    failures.add_argument("--markdown", action="store_true",
+                          help="print a markdown table")
+    failures.add_argument("--out", help="write output here instead of stdout")
 
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
@@ -265,6 +275,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "leaderboard":
             reports = [RunReport.load(path) for path in args.inputs]
             _write_or_print(leaderboard_markdown(reports, title=args.title), args.out)
+            return 0
+
+        if args.command == "failures":
+            reports = [RunReport.load(path) for path in args.inputs]
+            summary = summarise_failures(reports)
+            if args.json:
+                text = json.dumps(summary.to_dict(), indent=2) + "\n"
+            elif args.markdown:
+                text = failures_markdown(summary)
+            else:
+                text = summary.summary() + "\n"
+            _write_or_print(text, args.out)
             return 0
 
         if args.command == "benchmark":

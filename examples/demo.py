@@ -1,4 +1,5 @@
-"""End to end demo: run three agents, gate one, sample one, leaderboard.
+"""End to end demo: run three agents, gate one, sample one, classify
+failures, leaderboard.
 
 Run from the repo root:
 
@@ -10,6 +11,7 @@ from pathlib import Path
 from agent_eval import (
     AGENTS, AgentResult, GateConfig, compare_reports, leaderboard_markdown,
     load_suite, run_sampling, run_seeded_faults, run_suite,
+    summarise_failures,
 )
 
 SUITE = Path(__file__).parent / "suites" / "smoke.json"
@@ -46,6 +48,10 @@ def main() -> None:
     sampled = run_sampling(sometimes, suite, attempts=5,
                            agent_name="sometimes", ks=[1, 3, 5])
     print(sampled.summary.summary())
+
+    print()
+    print("why the bad agent failed, by cause:")
+    print(summarise_failures([reports[1]]).summary())
 
     print()
     faults = run_seeded_faults()

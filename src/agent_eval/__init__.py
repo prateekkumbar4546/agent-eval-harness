@@ -9,6 +9,16 @@ only.
 from .accounting import PriceTable, percentile, summarise
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
 from .contracts import Contract, check_invariant
+from .failures import (
+    CATEGORY_DESCRIPTIONS,
+    FAILURE_CATEGORIES,
+    CategorySummary,
+    FailureClassification,
+    FailureSummary,
+    classify_failure,
+    failures_markdown,
+    summarise_failures,
+)
 from .graders import GRADERS, extract_number, grade
 from .leaderboard import leaderboard_markdown, report_markdown
 from .models import AgentInput, AgentResult, GradeResult, Suite, Task, ToolCall
@@ -35,22 +45,24 @@ from .stats import (
 )
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
-    "AGENTS", "GRADERS", "AgentInput", "AgentResult", "Contract",
+    "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
+    "CategorySummary", "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "PriceTable",
     "RepeatedSummary", "RunReport", "SamplingResult", "SamplingSummary",
     "StatisticalComparison", "TaskSampling", "TaskStability",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
-    "bad_agent", "check_invariant", "compare_reports",
+    "bad_agent", "check_invariant", "classify_failure", "compare_reports",
     "compare_statistically", "empty_agent",
-    "expensive_agent", "extract_number", "good_agent", "grade",
+    "expensive_agent", "extract_number", "failures_markdown", "good_agent",
+    "grade",
     "leaderboard_markdown", "load_suite", "mcnemar_exact_p", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",
     "report_markdown", "run_sampling", "run_seeded_faults", "run_suite",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
-    "summarise_sampling", "validate_suite",
+    "summarise_failures", "summarise_sampling", "validate_suite",
     "wilson_interval", "__version__",
 ]

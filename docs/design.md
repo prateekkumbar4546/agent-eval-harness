@@ -53,7 +53,7 @@ regression signal and is not one.
 
 ## Why a seeded-fault benchmark
 
-Graders are code, and code has bugs. The benchmark injects 34 known
+Graders are code, and code has bugs. The benchmark injects 37 known
 faults, one per failure mode the harness claims to catch, and fails if
 any slips through. It runs in CI next to the unit tests. When a new
 grader or invariant is added, it should arrive with a seeded fault
@@ -89,6 +89,22 @@ letting one number be quoted out of context. The estimators are the
 combinatorial ones over all n attempts, and k beyond n is refused:
 extrapolating pass@10 from five attempts would be exactly the kind
 of confident invention the rest of the harness is built to catch.
+
+## Why a failure taxonomy with a precedence order
+
+Counts of failures do not prioritise work. The category mix does, but
+only if a task with three problems is not counted three times in the
+headline or once under whichever grader happened to run first. The
+precedence order is the compromise: every applicable category is
+recorded, one is primary by urgency (crash, then suite error, then
+forbidden action, then budget, then shape, then behaviour, then
+content), and primary counts add up to the failure total while
+any-category counts preserve the secondary causes. Suite errors are
+separated from agent failures for the same reason costs are never
+invented: a number that blames the wrong owner gets ignored, and then
+the real signal goes with it. Anything the classifier cannot place
+is `unclassified` and named, because a forced bucket is a quiet lie
+about a failure nobody has understood yet.
 
 ## What is deliberately missing
 

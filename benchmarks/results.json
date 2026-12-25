@@ -1,6 +1,6 @@
 {
-  "total": 34,
-  "caught": 34,
+  "total": 37,
+  "caught": 37,
   "missed": [],
   "results": [
     {
@@ -198,6 +198,24 @@
     {
       "fault": "pass@k extrapolated past the attempts run",
       "mechanism": "sampling validation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "agent crash counted as a wrong answer",
+      "mechanism": "failure taxonomy",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "forbidden tool buried in a composite failure",
+      "mechanism": "failure taxonomy",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "cost budget breach hidden as a contract violation",
+      "mechanism": "failure taxonomy",
       "caught": true,
       "error": null
     },

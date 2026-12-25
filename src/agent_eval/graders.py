@@ -230,6 +230,8 @@ def grade_tool_calls(spec: dict[str, Any], task: Task, result: AgentResult) -> G
         "actual": [c.to_dict() for c in actual],
         "matched": matched,
         "forbidden_used": used_forbidden,
+        "mode": mode,
+        "max_calls": max_calls,
     })
 
 

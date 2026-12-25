@@ -12,6 +12,7 @@ import json
 from typing import Any, Callable
 
 from .contracts import Contract
+from .failures import classify_failure, summarise_failures
 from .graders import grade
 from .models import AgentResult, Task, ToolCall
 from .regression import GateConfig, compare_reports
@@ -195,6 +196,39 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          and pass_at_k(3, 0, 3) == 0.0),
         ("pass@k extrapolated past the attempts run", "sampling validation",
          lambda: _raises_value_error(lambda: pass_at_k(5, 2, 10))),
+        ("agent crash counted as a wrong answer", "failure taxonomy",
+         lambda: classify_failure(TaskOutcome(
+             task_id="t1", passed=False, score=0.0, weight=1.0,
+             grader="exact", reason="agent raised RuntimeError: boom",
+             error="RuntimeError: boom")).primary == "agent_error"),
+        ("forbidden tool buried in a composite failure",
+         "failure taxonomy",
+         lambda: summarise_failures([RunReport(
+             suite_name="fault-suite", suite_version="1", agent_name="a",
+             outcomes=[TaskOutcome(
+                 task_id="t1", passed=False, score=0.0, weight=1.0,
+                 grader="all",
+                 reason="failed sub-graders: ['contains', 'tool_calls']",
+                 grade_details={"sub": [
+                     {"passed": False, "score": 0.0, "grader": "contains",
+                      "reason": "missing ['refund']",
+                      "details": {"found": [], "missing": ["refund"]}},
+                     {"passed": False, "score": 0.0, "grader": "tool_calls",
+                      "reason": "forbidden used ['delete_order']",
+                      "details": {"expected": [], "actual": [],
+                                  "matched": 0,
+                                  "forbidden_used": ["delete_order"],
+                                  "mode": "exact", "max_calls": None}},
+                 ]})])]).dominant_category == "forbidden_action"),
+        ("cost budget breach hidden as a contract violation",
+         "failure taxonomy",
+         lambda: classify_failure(TaskOutcome(
+             task_id="t1", passed=False, score=0.5, weight=1.0,
+             grader="contract", reason="cost_budget: over budget",
+             grade_details={"invariants": [
+                 {"kind": "cost_budget", "passed": False,
+                  "reason": "over budget"}]})).primary
+         == "budget_exceeded"),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),

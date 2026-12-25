@@ -58,7 +58,18 @@ sometimes on smoke v1: 5 attempts per task, 15 tasks
   k=5: pass@5 1.000 (weighted 1.000), pass^5 0.000 (weighted 0.000)
   observed cost $0.0009 for all attempts ($0.0002 per run)
 
-seeded faults caught: 34/34
+why the bad agent failed, by cause:
+15 failures in 15 outcomes (1 run of smoke v1, agents: bad)
+  wrong_answer: 8 (53.3% of failures, weighted 47.1%, any-category 8) tasks: arith-add, arith-divide, arith-subtract, capital-france, capital-japan, date-format, reverse-word, sentiment
+  contract_violation: 2 (13.3% of failures, weighted 17.6%, any-category 3) tasks: invoice-total, sort-numbers, weather-contract
+  malformed_output: 2 (13.3% of failures, weighted 11.8%, any-category 2) tasks: weather-contract, weather-json
+  forbidden_action: 1 (6.7% of failures, weighted 11.8%, any-category 1) tasks: refund-order
+  tool_use: 1 (6.7% of failures, weighted 5.9%, any-category 2) tasks: refund-order, search-and-summarise
+  missing_content: 1 (6.7% of failures, weighted 5.9%, any-category 2) tasks: explain-photosynthesis, refund-order
+  trajectory: 0 (0.0% of failures, weighted 0.0%, any-category 2) tasks: refund-order, search-and-summarise
+primary counts add up to the failure total; any-category counts include secondary causes
+
+seeded faults caught: 37/37
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -66,7 +77,10 @@ those two runs equal. The gate does not. And an agent that is right
 three attempts in five solves everything given three tries
 (pass@3 1.000) while passing three production runs in a row only a
 tenth of the time (pass^3 0.100). Capability and reliability are
-different numbers; the demo prints both.
+different numbers; the demo prints both. So does the failure mix: the
+bad agent fails everything, but mostly by answering wrongly, with one
+forbidden action buried in the list. Those need different fixes, and
+the taxonomy below keeps them separate.
 
 ## Evaluating your own agent
 
@@ -337,6 +351,55 @@ probability; if your attempts share state, retries change the
 prompt, or the agent learns between attempts, say so next to the
 number, because the estimator assumes they do not.
 
+## Failure taxonomy: why tasks failed
+
+A pass rate says a run got worse. It does not say what to fix. Ten
+failures that are all forbidden tool calls are a safety problem; ten
+that are all missing terms are a prompt problem; ten that are all
+crashes are an infrastructure problem. Averaged into one number they
+look identical, so every failed outcome is classified by cause:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval run --suite examples/suites/smoke.json \
+    --agent bad --out bad.json
+$ PYTHONPATH=src python3 -m agent_eval failures --inputs bad.json
+15 failures in 15 outcomes (1 run of smoke v1, agents: bad)
+  wrong_answer: 8 (53.3% of failures, weighted 47.1%, any-category 8) tasks: arith-add, ...
+  malformed_output: 2 (13.3% of failures, weighted 11.8%, any-category 2) tasks: weather-contract, weather-json
+  ...
+  forbidden_action: 1 (6.7% of failures, weighted 11.8%, any-category 1) tasks: refund-order
+primary counts add up to the failure total; any-category counts include secondary causes
+```
+
+Eleven categories, in precedence order: `agent_error` (the agent
+raised), `spec_error` (the suite or grader spec is broken, which is
+not the agent's fault and should not be counted against it),
+`forbidden_action`, `budget_exceeded` (cost, latency, tool, or step
+budgets), `malformed_output`, `tool_use`, `trajectory`,
+`contract_violation`, `missing_content`, `wrong_answer`, and
+`unclassified` for anything that matches none of them, named rather
+than forced into a bucket.
+
+A failure can carry several categories. The refund task above misses
+required content, uses the wrong tool sequence, skips trajectory
+steps, and calls a forbidden tool. One category is primary, chosen by
+the precedence above so the most urgent cause wins: primary counts
+add up to the failure total, while any-category counts show every
+cause that occurred. Shares are reported both plain and weighted by
+task weight, because one heavy task failing is not one light task
+failing. Classification reads the structured grade details the
+graders record (failed sub-graders, broken invariants, forbidden
+tools used), recursing into composite graders, so a forbidden tool
+buried inside an `all` grader still surfaces as a forbidden action
+instead of a generic composite failure.
+
+`failures` takes several saved runs of the same suite version, from
+different agents or repeated attempts, and refuses to mix suite
+versions. `--json` and `--markdown` give machine readable and
+pull-request-ready forms. In Python: `classify_failure` for one
+outcome, `summarise_failures` for the mix, `failures_markdown` for
+the table.
+
 ## Reports, traces, leaderboards
 
 - `run --out report.json` saves the full report: summary, per tag and
@@ -359,7 +422,7 @@ number, because the estimator assumes they do not.
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 34 seeded faults
+faults and check they are caught. `benchmark` runs 37 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -369,17 +432,20 @@ cost, and latency regressions, a statistically significant
 regression, one flipped task in forty that must not be called a
 regression, a flaky task across repeated runs, a lucky pass
 presented as reliable, a never passing task credited by retries,
-pass@k extrapolated past the attempts run, and a vacuous contract.
+pass@k extrapolated past the attempts run, an agent crash counted as
+a wrong answer, a forbidden tool buried in a composite failure, a
+cost budget breach hidden as a contract violation, and a vacuous
+contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 34/34 caught
+seeded faults: 37/37 caught
 ```
 
-Current result: 34 of 34 caught. `benchmarks/seeded_faults.py` writes
+Current result: 37 of 37 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -401,6 +467,12 @@ in a grader, and the benchmark names it.
   that change the prompt, or an agent that adapts between attempts
   break that assumption, and k beyond the attempts actually run is
   refused rather than extrapolated.
+- The failure taxonomy classifies what the graders recorded. A
+  failure whose grade details are missing or unfamiliar lands in
+  `unclassified` rather than being guessed at, and the primary
+  category is a precedence choice, not a root cause analysis: it
+  names the most urgent recorded cause, and the any-category counts
+  carry the rest.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -411,14 +483,14 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 203 tests in 1.0s
+Ran 228 tests in 1.2s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
-leaderboard, seeded faults,
+failures, leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

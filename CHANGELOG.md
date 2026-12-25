@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.4.0 (2026-12-24)
+
+Failure taxonomy. A pass rate says a run got worse; it does not say
+what to fix, and ten forbidden tool calls need a different fix than
+ten missing terms.
+
+- `failures` command and `summarise_failures`: every failed outcome
+  across one or more saved runs of the same suite version classified
+  into eleven categories (agent error, spec error, forbidden action,
+  budget exceeded, malformed output, tool use, trajectory, contract
+  violation, missing content, wrong answer, unclassified), ordered
+  by primary count with plain and weighted shares and the tasks in
+  each category. Suite name and version must match across runs.
+- One primary category per failure by fixed precedence, most urgent
+  cause first, so primary counts add up to the failure total.
+  Any-category counts keep secondary causes: a task that misses
+  content and calls a forbidden tool shows up in both.
+- Classification reads structured grade details and recurses into
+  composite graders, so a forbidden tool buried in an `all` grader
+  surfaces as a forbidden action. Suite and grader problems (unknown
+  grader, vacuous contract, broken spec) classify as `spec_error`,
+  not as agent failures. Reports saved without sub-grader details
+  fall back to the failed sub-grader names in the reason.
+- `classify_failure` for one outcome and `failures_markdown` for a
+  pull-request table; `failures --json` and `--markdown` on the CLI.
+  The tool_calls grader now records its mode and call budget in the
+  grade details so budget breaches classify from data, not text.
+- Demo prints the bad agent's failure mix: 8 of 15 failures are wrong
+  answers, with 1 forbidden action on the refund task.
+- Seeded-fault benchmark grows to 37 faults: an agent crash counted
+  as a wrong answer, a forbidden tool buried in a composite failure,
+  and a cost budget breach hidden as a contract violation must all
+  be caught. 37 of 37 caught.
+- 228 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.3.0 (2026-12-24)
 
 pass@k and pass^k sampling. Capability and reliability are different
