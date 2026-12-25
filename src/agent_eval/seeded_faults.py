@@ -229,6 +229,19 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
                  {"kind": "cost_budget", "passed": False,
                   "reason": "over budget"}]})).primary
          == "budget_exceeded"),
+        ("three clean runs presented as proven reliability",
+         "per task Wilson interval",
+         lambda: summarise_repeated([
+             _pattern_report("a", "P"), _pattern_report("a", "P"),
+             _pattern_report("a", "P"),
+         ]).tasks[0].pass_rate_ci[0] < 0.5),
+        ("flaky rate from three runs presented as pinned down",
+         "per task Wilson interval",
+         lambda: (lambda ci: ci[1] - ci[0] > 0.7)(
+             summarise_sampling(
+                 [_pattern_report("a", "P"), _pattern_report("a", "P"),
+                  _pattern_report("a", "F")], ks=[1])
+             .tasks[0].pass_rate_ci)),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),

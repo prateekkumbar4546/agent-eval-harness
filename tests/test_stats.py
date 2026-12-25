@@ -173,6 +173,47 @@ class TestRepeatedRuns(unittest.TestCase):
         data = summary.to_dict()
         self.assertEqual(data["flaky_tasks"], ["t2", "t3"])
 
+    def test_per_task_wilson_intervals(self):
+        runs = [report("a", "PPF"), report("a", "PFP"), report("a", "PPF")]
+        summary = summarise_repeated(runs)
+        by_id = {t.task_id: t for t in summary.tasks}
+        # 3 of 3 is not proof: the 95% interval starts near 0.44.
+        lo, hi = by_id["t0"].pass_rate_ci
+        self.assertAlmostEqual(lo, 0.439, places=3)
+        self.assertEqual(hi, 1.0)
+        # 2 of 3 spans most of the range.
+        lo, hi = by_id["t1"].pass_rate_ci
+        self.assertAlmostEqual(lo, 0.208, places=3)
+        self.assertAlmostEqual(hi, 0.939, places=3)
+        self.assertGreater(hi - lo, 0.7)
+        data = summary.to_dict()
+        self.assertEqual(data["confidence"], 0.95)
+        self.assertEqual(data["tasks"][1]["pass_rate_ci"],
+                         [round(lo, 6), round(hi, 6)])
+        self.assertIn("95% Wilson 0.208 to 0.939", summary.summary())
+
+    def test_same_rate_more_runs_narrows_interval(self):
+        few = summarise_repeated(
+            [report("a", "P"), report("a", "P"), report("a", "F")])
+        many = summarise_repeated(
+            [report("a", "P")] * 66 + [report("a", "F")] * 34)
+        few_ci = few.tasks[0].pass_rate_ci
+        many_ci = many.tasks[0].pass_rate_ci
+        self.assertAlmostEqual(few.tasks[0].pass_rate, 2 / 3)
+        self.assertAlmostEqual(many.tasks[0].pass_rate, 0.66)
+        self.assertLess(many_ci[1] - many_ci[0], few_ci[1] - few_ci[0])
+        self.assertLess(many_ci[1] - many_ci[0], 0.2)
+
+    def test_confidence_widens_interval_and_is_validated(self):
+        runs = [report("a", "PP"), report("a", "PF")]
+        narrow = summarise_repeated(runs, confidence=0.90).tasks[1]
+        wide = summarise_repeated(runs, confidence=0.99).tasks[1]
+        self.assertLess(wide.pass_rate_ci[0], narrow.pass_rate_ci[0])
+        self.assertGreater(wide.pass_rate_ci[1], narrow.pass_rate_ci[1])
+        for bad in (0.0, 1.0, 1.5):
+            with self.assertRaises(ValueError):
+                summarise_repeated(runs, confidence=bad)
+
     def test_needs_two_runs_and_matching_tasks(self):
         with self.assertRaises(ValueError):
             summarise_repeated([report("a", "PP")])
@@ -239,6 +280,14 @@ class TestCliStats(unittest.TestCase):
             proc = self.run_cli("stability", "--inputs", *paths, "--json")
             data = json.loads(proc.stdout)
             self.assertEqual(data["runs"], 3)
+            self.assertIn("pass_rate_ci", data["tasks"][0])
+            proc = self.run_cli("stability", "--inputs", *paths,
+                                "--confidence", "0.90")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("90% Wilson", proc.stdout)
+            proc = self.run_cli("stability", "--inputs", *paths,
+                                "--confidence", "1.5")
+            self.assertEqual(proc.returncode, 2)
 
 
 if __name__ == "__main__":

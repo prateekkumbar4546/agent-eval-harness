@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0 (2026-12-25)
+
+Per task pass rate intervals. Repeated runs gave each task a point
+estimate and nothing about how much evidence stood behind it: 2
+passes in 3 runs and 66 in 100 read the same, and a task that passed
+all 3 attempts read as proven when its true rate could still be
+under one half.
+
+- `TaskStability.pass_rate_ci` and `TaskSampling.pass_rate_ci`: a
+  Wilson score interval for each task's own pass rate over the runs
+  or attempts, at a configurable confidence (95% by default). At
+  95%, 3 of 3 gives 0.439 to 1.000 and 2 of 3 gives 0.208 to 0.939.
+  With no runs the interval is the whole range, never a point.
+- `stability` prints the interval next to every flaky task, and the
+  sampling summary names the widest per task interval, the least
+  pinned down task, next to the pass@k and pass^k point estimates.
+  Both JSON forms carry `confidence`, each task's `pass_rate_ci`,
+  and the sampling summary carries `widest_pass_rate_ci`.
+- `summarise_repeated`, `summarise_sampling`, and `run_sampling`
+  take a `confidence` argument; `stability`, `sample`, and `passk`
+  take `--confidence`. A confidence outside (0, 1) is an error, and
+  `run_sampling` checks it before any attempt runs, so a bad value
+  is not discovered after paying for every attempt.
+- Seeded-fault benchmark grows to 39 faults: three clean runs
+  presented as proven reliability and a flaky rate from three runs
+  presented as pinned down must both be caught. 39 of 39 caught.
+- 235 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.4.0 (2026-12-24)
 
 Failure taxonomy. A pass rate says a run got worse; it does not say

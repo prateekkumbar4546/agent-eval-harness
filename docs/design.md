@@ -53,7 +53,7 @@ regression signal and is not one.
 
 ## Why a seeded-fault benchmark
 
-Graders are code, and code has bugs. The benchmark injects 37 known
+Graders are code, and code has bugs. The benchmark injects 39 known
 faults, one per failure mode the harness claims to catch, and fails if
 any slips through. It runs in CI next to the unit tests. When a new
 grader or invariant is added, it should arrive with a seeded fault
@@ -76,7 +76,12 @@ default so a red build reproduces locally, byte for byte.
 Repeated runs get their own summary for the same reason. A task that
 passes two times in three is not a pass or a fail, it is a source of
 noise in every future comparison, and naming it is the first step to
-fixing the task, the grader, or the agent.
+fixing the task, the grader, or the agent. Each task in that summary
+carries a Wilson interval for its own pass rate, and so does each
+task in a pass@k summary, because a per task point estimate from a
+handful of attempts is exactly where overclaiming starts: three
+clean attempts look like proof until the interval says the true rate
+could be under one half.
 
 ## Why pass@k and pass^k together
 

@@ -45,7 +45,7 @@ from .stats import (
 )
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",

@@ -86,6 +86,8 @@ def build_parser() -> argparse.ArgumentParser:
     stability = sub.add_parser(
         "stability", help="summarise repeated runs and name flaky tasks")
     stability.add_argument("--inputs", nargs="+", required=True)
+    stability.add_argument("--confidence", type=float, default=0.95,
+                           help="confidence for per task Wilson intervals")
     stability.add_argument("--json", action="store_true", help="print JSON")
 
     sample = sub.add_parser(
@@ -98,6 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
     sample.add_argument("--k", type=int, nargs="+", default=None,
                         help="k values to report, each at most --attempts "
                              "(default: 1 and --attempts)")
+    sample.add_argument("--confidence", type=float, default=0.95,
+                        help="confidence for per task Wilson intervals")
     sample.add_argument("--out", help="write the summary JSON here")
     sample.add_argument("--reports-dir",
                         help="save each attempt report JSON in this directory")
@@ -109,6 +113,8 @@ def build_parser() -> argparse.ArgumentParser:
     passk.add_argument("--k", type=int, nargs="+", default=None,
                        help="k values to report, each at most the number "
                             "of input runs (default: 1 and the run count)")
+    passk.add_argument("--confidence", type=float, default=0.95,
+                       help="confidence for per task Wilson intervals")
     passk.add_argument("--out", help="write the summary JSON here")
     passk.add_argument("--json", action="store_true", help="print JSON")
 
@@ -222,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "stability":
             reports = [RunReport.load(path) for path in args.inputs]
-            summary = summarise_repeated(reports)
+            summary = summarise_repeated(reports, confidence=args.confidence)
             if args.json:
                 print(json.dumps(summary.to_dict(), indent=2))
             else:
@@ -237,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
             suite = load_suite(args.suite)
             result = run_sampling(
                 AGENTS[args.agent], suite, attempts=args.attempts,
-                agent_name=args.agent, ks=args.k,
+                agent_name=args.agent, ks=args.k, confidence=args.confidence,
                 created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
             if args.reports_dir:
                 directory = Path(args.reports_dir)
@@ -259,7 +265,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "passk":
             reports = [RunReport.load(path) for path in args.inputs]
-            summary = summarise_sampling(reports, ks=args.k)
+            summary = summarise_sampling(reports, ks=args.k,
+                                         confidence=args.confidence)
             payload = summary.to_dict()
             if args.out:
                 Path(args.out).write_text(json.dumps(payload, indent=2) + "\n",

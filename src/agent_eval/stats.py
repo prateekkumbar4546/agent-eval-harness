@@ -17,7 +17,11 @@ reading it. This module puts intervals around the numbers:
   passed or failed in both runs say nothing about the change.
 - Repeated-run summaries that name flaky tasks, the ones that pass
   sometimes. A flaky task in a baseline makes every later comparison
-  noisier, so it should be visible by name.
+  noisier, so it should be visible by name. Each task also carries a
+  Wilson interval for its own pass rate: 2 passes in 3 runs and 66 in
+  100 have the same point estimate and very different evidence behind
+  it, and 3 clean runs out of 3 still leave the true rate anywhere
+  above roughly 0.44 at 95% confidence.
 
 The verdict is deliberately coarse: "regression" or "improvement" only
 when the whole bootstrap interval sits on one side of zero, and
@@ -261,10 +265,22 @@ class TaskStability:
     passes: int
     mean_score: float
     score_std: float
+    confidence: float = 0.95
 
     @property
     def pass_rate(self) -> float:
         return self.passes / self.runs if self.runs else 0.0
+
+    @property
+    def pass_rate_ci(self) -> tuple[float, float]:
+        """Wilson interval for this task's pass rate over the runs.
+
+        With no runs there is no evidence at all, so the interval is
+        the whole range rather than a point at zero.
+        """
+        if self.runs < 1:
+            return (0.0, 1.0)
+        return wilson_interval(self.passes, self.runs, self.confidence)
 
     @property
     def flaky(self) -> bool:
@@ -276,6 +292,8 @@ class TaskStability:
             "runs": self.runs,
             "passes": self.passes,
             "pass_rate": round(self.pass_rate, 6),
+            "pass_rate_ci": [round(self.pass_rate_ci[0], 6),
+                             round(self.pass_rate_ci[1], 6)],
             "mean_score": round(self.mean_score, 6),
             "score_std": round(self.score_std, 6),
             "flaky": self.flaky,
@@ -289,6 +307,7 @@ class RepeatedSummary:
     mean_pass_rate: float
     min_pass_rate: float
     max_pass_rate: float
+    confidence: float = 0.95
 
     @property
     def flaky_tasks(self) -> list[str]:
@@ -305,6 +324,7 @@ class RepeatedSummary:
     def to_dict(self) -> dict[str, Any]:
         return {
             "runs": self.runs,
+            "confidence": self.confidence,
             "mean_pass_rate": round(self.mean_pass_rate, 6),
             "min_pass_rate": round(self.min_pass_rate, 6),
             "max_pass_rate": round(self.max_pass_rate, 6),
@@ -327,15 +347,25 @@ class RepeatedSummary:
             lines.append(f"flaky tasks: {', '.join(self.flaky_tasks)}")
             for task in self.tasks:
                 if task.flaky:
+                    lo, hi = task.pass_rate_ci
                     lines.append(
                         f"  {task.task_id}: passed {task.passes}/{task.runs} "
-                        f"(mean score {task.mean_score:.3f}, "
+                        f"({self.confidence:.0%} Wilson {lo:.3f} to {hi:.3f}, "
+                        f"mean score {task.mean_score:.3f}, "
                         f"std {task.score_std:.3f})")
         return "\n".join(lines)
 
 
-def summarise_repeated(reports: list[RunReport]) -> RepeatedSummary:
-    """Summarise repeated runs of one suite and name the flaky tasks."""
+def summarise_repeated(
+    reports: list[RunReport], confidence: float = 0.95,
+) -> RepeatedSummary:
+    """Summarise repeated runs of one suite and name the flaky tasks.
+
+    ``confidence`` sets the per task Wilson intervals. It is checked
+    before anything is summarised, so a bad value is an error rather
+    than a silently defaulted interval.
+    """
+    _check_confidence(confidence)
     if len(reports) < 2:
         raise ValueError("repeated-run summary needs at least two runs")
     first = reports[0]
@@ -351,6 +381,7 @@ def summarise_repeated(reports: list[RunReport]) -> RepeatedSummary:
             passes=sum(1 for o in seen if o is not None and o.passed),
             mean_score=statistics.fmean(scores),
             score_std=statistics.stdev(scores) if len(scores) > 1 else 0.0,
+            confidence=confidence,
         ))
     rates = [r.pass_rate for r in reports]
     return RepeatedSummary(
@@ -359,4 +390,5 @@ def summarise_repeated(reports: list[RunReport]) -> RepeatedSummary:
         mean_pass_rate=statistics.fmean(rates),
         min_pass_rate=min(rates),
         max_pass_rate=max(rates),
+        confidence=confidence,
     )

@@ -33,6 +33,13 @@ large n cannot overflow.
 k larger than n is an error, never an extrapolation. Five attempts
 say nothing direct about pass@10, and a harness that quietly
 invents that number is doing the thing this package exists to stop.
+
+Each task also carries a Wilson interval for its plain pass rate.
+pass@k and pass^k are point estimates from n attempts, and n is
+usually small: a task that passed all 5 attempts has pass^5 of 1.0
+on the observed attempts, while its pass rate interval still starts
+near 0.57 at 95% confidence. The interval keeps a handful of clean
+attempts from reading as proof.
 """
 
 from __future__ import annotations
@@ -44,6 +51,7 @@ from typing import Any, Callable, Iterable, Sequence
 from .accounting import PriceTable
 from .models import Suite
 from .runner import RunReport, run_suite
+from .stats import _check_confidence, wilson_interval
 
 
 def _check_counts(attempts: int, passes: int, k: int) -> None:
@@ -120,10 +128,22 @@ class TaskSampling:
     mean_latency_ms: float = 0.0
     pass_at: dict[int, float] = field(default_factory=dict)
     pass_pow: dict[int, float] = field(default_factory=dict)
+    confidence: float = 0.95
 
     @property
     def pass_rate(self) -> float:
         return self.passes / self.attempts if self.attempts else 0.0
+
+    @property
+    def pass_rate_ci(self) -> tuple[float, float]:
+        """Wilson interval for this task's pass rate over the attempts.
+
+        With no attempts there is no evidence at all, so the interval
+        is the whole range rather than a point at zero.
+        """
+        if self.attempts < 1:
+            return (0.0, 1.0)
+        return wilson_interval(self.passes, self.attempts, self.confidence)
 
     @property
     def solved(self) -> bool:
@@ -141,6 +161,8 @@ class TaskSampling:
             "attempts": self.attempts,
             "passes": self.passes,
             "pass_rate": round(self.pass_rate, 6),
+            "pass_rate_ci": [round(self.pass_rate_ci[0], 6),
+                             round(self.pass_rate_ci[1], 6)],
             "weight": self.weight,
             "tags": self.tags,
             "mean_score": round(self.mean_score, 6),
@@ -170,6 +192,7 @@ class SamplingSummary:
     ks: tuple[int, ...]
     tasks: list[TaskSampling] = field(default_factory=list)
     total_cost_usd: float = 0.0
+    confidence: float = 0.95
 
     def _mean(self, values: list[float], weighted: bool) -> float:
         if not values:
@@ -214,7 +237,24 @@ class SamplingSummary:
         solved = len(self.solved_tasks)
         return self.total_cost_usd / solved if solved else None
 
+    @property
+    def widest_pass_rate_ci(self) -> tuple[str, float, float] | None:
+        """The least pinned down task: (task_id, low, high) or None.
+
+        Every task has the same attempt count, so the widest interval
+        is the task whose observed rate sits closest to one half. It
+        is the honest headline for how much the attempts actually
+        prove, next to the pass@k point estimates.
+        """
+        if not self.tasks:
+            return None
+        task = max(self.tasks,
+                   key=lambda t: t.pass_rate_ci[1] - t.pass_rate_ci[0])
+        lo, hi = task.pass_rate_ci
+        return (task.task_id, lo, hi)
+
     def to_dict(self) -> dict[str, Any]:
+        widest = self.widest_pass_rate_ci
         return {
             "suite": self.suite_name,
             "suite_version": self.suite_version,
@@ -223,6 +263,10 @@ class SamplingSummary:
             "tasks": len(self.tasks),
             "ks": list(self.ks),
             "mean_pass_rate": round(self.mean_pass_rate, 6),
+            "confidence": self.confidence,
+            "widest_pass_rate_ci": (
+                {"task_id": widest[0], "low": round(widest[1], 6),
+                 "high": round(widest[2], 6)} if widest else None),
             "pass_at_k": {str(k): round(self.mean_pass_at(k), 6)
                           for k in self.ks},
             "pass_at_k_weighted": {
@@ -259,6 +303,12 @@ class SamplingSummary:
                 f"(weighted {self.mean_pass_at(k, weighted=True):.3f}), "
                 f"pass^{k} {self.mean_pass_pow(k):.3f} "
                 f"(weighted {self.mean_pass_pow(k, weighted=True):.3f})")
+        widest = self.widest_pass_rate_ci
+        if widest:
+            lines.append(
+                f"  widest per task pass rate interval: {widest[0]} "
+                f"{widest[1]:.3f} to {widest[2]:.3f} "
+                f"({self.confidence:.0%} Wilson, {self.attempts} attempts)")
         lines.append(
             f"  observed cost ${self.total_cost_usd:.4f} for all attempts "
             f"(${self.mean_cost_per_run_usd:.4f} per run)")
@@ -309,6 +359,7 @@ def _validate_reports(reports: Sequence[RunReport]) -> None:
 def summarise_sampling(
     reports: Sequence[RunReport],
     ks: Iterable[int] | None = None,
+    confidence: float = 0.95,
 ) -> SamplingSummary:
     """pass@k and pass^k from repeated runs of one suite.
 
@@ -317,6 +368,7 @@ def summarise_sampling(
     and task set; a mismatch is an error, never a silent partial
     summary. Default ks are 1 and n.
     """
+    _check_confidence(confidence)
     reports = list(reports)
     _validate_reports(reports)
     attempts = len(reports)
@@ -338,6 +390,7 @@ def summarise_sampling(
             mean_latency_ms=statistics.fmean([o.latency_ms for o in present]),
             pass_at={k: pass_at_k(attempts, passes, k) for k in chosen},
             pass_pow={k: pass_pow_k(attempts, passes, k) for k in chosen},
+            confidence=confidence,
         ))
     return SamplingSummary(
         suite_name=first.suite_name,
@@ -347,6 +400,7 @@ def summarise_sampling(
         ks=chosen,
         tasks=tasks,
         total_cost_usd=sum(o.cost_usd for r in reports for o in r.outcomes),
+        confidence=confidence,
     )
 
 
@@ -358,6 +412,7 @@ def run_sampling(
     ks: Iterable[int] | None = None,
     prices: PriceTable | None = None,
     created_at: str = "",
+    confidence: float = 0.95,
 ) -> SamplingResult:
     """Run a suite ``attempts`` times and summarise pass@k / pass^k.
 
@@ -371,6 +426,9 @@ def run_sampling(
         raise ValueError(f"attempts must be an integer, got {attempts!r}")
     if attempts < 1:
         raise ValueError(f"attempts must be at least 1, got {attempts}")
+    # Checked before any attempt runs: a bad confidence value should
+    # not be discovered after paying for every attempt.
+    _check_confidence(confidence)
     chosen = _normalise_ks(ks, attempts)
     reports = [
         run_suite(
@@ -380,4 +438,6 @@ def run_sampling(
         for i in range(attempts)
     ]
     return SamplingResult(
-        reports=reports, summary=summarise_sampling(reports, ks=chosen))
+        reports=reports,
+        summary=summarise_sampling(reports, ks=chosen,
+                                   confidence=confidence))

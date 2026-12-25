@@ -1,6 +1,6 @@
 {
-  "total": 37,
-  "caught": 37,
+  "total": 39,
+  "caught": 39,
   "missed": [],
   "results": [
     {
@@ -216,6 +216,18 @@
     {
       "fault": "cost budget breach hidden as a contract violation",
       "mechanism": "failure taxonomy",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three clean runs presented as proven reliability",
+      "mechanism": "per task Wilson interval",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "flaky rate from three runs presented as pinned down",
+      "mechanism": "per task Wilson interval",
       "caught": true,
       "error": null
     },

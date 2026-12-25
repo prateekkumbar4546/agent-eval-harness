@@ -56,6 +56,7 @@ sometimes on smoke v1: 5 attempts per task, 15 tasks
   k=1: pass@1 0.600 (weighted 0.600), pass^1 0.600 (weighted 0.600)
   k=3: pass@3 1.000 (weighted 1.000), pass^3 0.100 (weighted 0.100)
   k=5: pass@5 1.000 (weighted 1.000), pass^5 0.000 (weighted 0.000)
+  widest per task pass rate interval: arith-add 0.231 to 0.882 (95% Wilson, 5 attempts)
   observed cost $0.0009 for all attempts ($0.0002 per run)
 
 why the bad agent failed, by cause:
@@ -69,7 +70,7 @@ why the bad agent failed, by cause:
   trajectory: 0 (0.0% of failures, weighted 0.0%, any-category 2) tasks: refund-order, search-and-summarise
 primary counts add up to the failure total; any-category counts include secondary causes
 
-seeded faults caught: 37/37
+seeded faults caught: 39/39
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -297,14 +298,22 @@ $ PYTHONPATH=src python3 -m agent_eval stability \
 3 repeated runs: mean pass rate 0.667 (min 0.667, max 0.667)
 always pass: 1, always fail: 0, flaky: 2
 flaky tasks: t1, t2
-  t1: passed 2/3 (mean score 0.667, std 0.577)
-  t2: passed 1/3 (mean score 0.333, std 0.577)
+  t1: passed 2/3 (95% Wilson 0.208 to 0.939, mean score 0.667, std 0.577)
+  t2: passed 1/3 (95% Wilson 0.061 to 0.792, mean score 0.333, std 0.577)
 ```
 
 A flaky task in a baseline makes every later comparison noisier, so
-it gets named instead of averaged away. In Python the same pieces
-are `compare_statistically`, `wilson_interval`, `mcnemar_exact_p`,
-and `summarise_repeated`.
+it gets named instead of averaged away. Each task also carries a
+Wilson interval for its own pass rate over the runs, because the
+point estimate alone hides the evidence behind it: 2 passes in 3
+runs and 66 in 100 both read as about two thirds, but the first
+interval spans 0.208 to 0.939 and the second 0.563 to 0.745. Even a
+clean sweep is not proof at small counts: 3 of 3 still leaves the
+true rate anywhere from 0.439 to 1.000 at 95% confidence. The
+confidence level is set with `--confidence` on `stability`, `sample`,
+and `passk`, and a value outside (0, 1) is an error. In Python the
+same pieces are `compare_statistically`, `wilson_interval`,
+`mcnemar_exact_p`, and `summarise_repeated`.
 
 ## pass@k and pass^k: capability is not reliability
 
@@ -326,6 +335,7 @@ good on smoke v1: 5 attempts per task, 15 tasks
   k=1: pass@1 1.000 (weighted 1.000), pass^1 1.000 (weighted 1.000)
   k=3: pass@3 1.000 (weighted 1.000), pass^3 1.000 (weighted 1.000)
   k=5: pass@5 1.000 (weighted 1.000), pass^5 1.000 (weighted 1.000)
+  widest per task pass rate interval: arith-add 0.566 to 1.000 (95% Wilson, 5 attempts)
   observed cost $0.0015 for all attempts ($0.0003 per run)
 ```
 
@@ -342,7 +352,12 @@ extrapolation: five attempts say nothing direct about pass@10.
 The summary always carries the observed cost of all attempts behind
 the estimate, plus cost per task solved at least once, because a
 pass@5 bought with five attempts is a different product decision
-than a pass@1. In Python: `run_sampling` runs the attempts and
+than a pass@1. It also names the widest per task pass rate interval,
+the least pinned down task: pass@k and pass^k are point estimates
+from n attempts, and a task that passed all 5 attempts has pass^5 of
+1.0 on the observed attempts while its pass rate interval still
+starts at 0.566. Every task's interval is in the JSON as
+`pass_rate_ci`. In Python: `run_sampling` runs the attempts and
 returns every attempt report with the summary, `summarise_sampling`
 works from saved reports (the `passk` command does the same from
 files), and `pass_at_k` / `pass_pow_k` are the per task estimators.
@@ -422,7 +437,7 @@ the table.
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 37 seeded faults
+faults and check they are caught. `benchmark` runs 39 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -434,18 +449,19 @@ regression, a flaky task across repeated runs, a lucky pass
 presented as reliable, a never passing task credited by retries,
 pass@k extrapolated past the attempts run, an agent crash counted as
 a wrong answer, a forbidden tool buried in a composite failure, a
-cost budget breach hidden as a contract violation, and a vacuous
-contract.
+cost budget breach hidden as a contract violation, three clean runs
+presented as proven reliability, a flaky rate from three runs
+presented as pinned down, and a vacuous contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 37/37 caught
+seeded faults: 39/39 caught
 ```
 
-Current result: 37 of 37 caught. `benchmarks/seeded_faults.py` writes
+Current result: 39 of 39 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -483,7 +499,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 228 tests in 1.2s
+Ran 235 tests in 1.2s
 
 OK
 ```

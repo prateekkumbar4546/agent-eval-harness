@@ -166,6 +166,39 @@ class TestSummariseSampling(unittest.TestCase):
         self.assertIn("pass^2", text)
         self.assertIn("never passed: t1", text)
 
+    def test_per_task_wilson_intervals_and_widest(self):
+        # t0 passes 3/3, t1 passes 2/3, t2 passes 0/3.
+        summary = summarise_sampling(
+            [report("PPF"), report("PFF"), report("PPF")], ks=[1, 3])
+        by_id = {t.task_id: t for t in summary.tasks}
+        # pass^3 is 1.0 for t0, but 3 attempts prove little: the
+        # pass rate interval still starts near 0.44.
+        self.assertEqual(by_id["t0"].pass_pow[3], 1.0)
+        self.assertAlmostEqual(by_id["t0"].pass_rate_ci[0], 0.439, places=3)
+        self.assertEqual(by_id["t2"].pass_rate_ci[0], 0.0)
+        self.assertAlmostEqual(by_id["t2"].pass_rate_ci[1], 0.561, places=3)
+        widest = summary.widest_pass_rate_ci
+        self.assertEqual(widest[0], "t1")
+        self.assertAlmostEqual(widest[1], 0.208, places=3)
+        self.assertAlmostEqual(widest[2], 0.939, places=3)
+        payload = summary.to_dict()
+        self.assertEqual(payload["confidence"], 0.95)
+        self.assertEqual(payload["widest_pass_rate_ci"]["task_id"], "t1")
+        self.assertIn("pass_rate_ci", payload["per_task"][0])
+        self.assertIn("widest per task pass rate interval: t1 0.208 to 0.939",
+                      summary.summary())
+
+    def test_confidence_validated(self):
+        for bad in (0.0, 1.0, -0.5):
+            with self.assertRaises(ValueError):
+                summarise_sampling([report("P")], confidence=bad)
+        narrow = summarise_sampling([report("P"), report("F")],
+                                    confidence=0.90)
+        wide = summarise_sampling([report("P"), report("F")],
+                                  confidence=0.99)
+        self.assertLess(wide.tasks[0].pass_rate_ci[0],
+                        narrow.tasks[0].pass_rate_ci[0])
+
     def test_mismatched_reports_rejected(self):
         with self.assertRaises(ValueError):
             summarise_sampling([])
@@ -235,6 +268,17 @@ class TestRunSampling(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_sampling(agent, flaky_suite(), attempts=2, ks=[3])
 
+    def test_bad_confidence_rejected_before_any_attempt_runs(self):
+        calls = []
+
+        def agent(task):
+            calls.append(task.task_id)
+            return "yes"
+
+        with self.assertRaises(ValueError):
+            run_sampling(agent, flaky_suite(), attempts=3, confidence=1.5)
+        self.assertEqual(calls, [])
+
 
 class TestSamplingCli(unittest.TestCase):
     def test_sample_command_json(self):
@@ -279,6 +323,24 @@ class TestSamplingCli(unittest.TestCase):
             payload = json.loads(out.read_text())
             self.assertAlmostEqual(payload["pass_at_k"]["3"], 2 / 3, places=5)
             self.assertAlmostEqual(payload["pass_pow_k"]["3"], 1 / 3, places=5)
+
+    def test_sample_and_passk_confidence_flag(self):
+        code = cli_main(["sample", "--suite", str(SMOKE), "--agent", "good",
+                         "--attempts", "2", "--confidence", "1.5"])
+        self.assertEqual(code, 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for i, pattern in enumerate(["PP", "PF"]):
+                path = Path(tmp) / f"run{i}.json"
+                report(pattern).save(path)
+                paths.append(str(path))
+            out = Path(tmp) / "summary.json"
+            code = cli_main(["passk", "--inputs", *paths,
+                             "--confidence", "0.90", "--out", str(out)])
+            self.assertEqual(code, 0)
+            payload = json.loads(out.read_text())
+            self.assertEqual(payload["confidence"], 0.90)
+            self.assertIn("widest_pass_rate_ci", payload)
 
     def test_module_cli_sample(self):
         proc = subprocess.run(
