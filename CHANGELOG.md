@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0 (2026-12-26)
+
+Install and first run. Until now every documented command assumed a
+checkout with `PYTHONPATH=src`, the installed `agent-eval` command
+was never mentioned, and there was no suite to run without cloning
+first. Worse, the obvious guess does not work: this project is not
+on PyPI and the name there belongs to a different project.
+
+- The 15-task smoke suite now ships inside the package
+  (`agent_eval/data/smoke.json`, declared as package data), and
+  `agent-eval demo` grades the good, bad, and expensive example
+  agents on it and gates expensive against good on cost and p95
+  latency, so an installed copy produces a meaningful result with
+  no files of your own. `--suite-out PATH` writes the bundled suite
+  out to edit into your own. `load_bundled_suite` and `run_demo`
+  are exported for reuse.
+- A test pins the bundled suite to `examples/suites/smoke.json`, so
+  the demo numbers and the documented numbers cannot drift apart.
+- README gains an Install section: `pip install` from the
+  repository, the PyPI name warning, the verified demo output, and
+  the checkout form for contributors. Verified in a clean virtual
+  environment from outside the checkout: install, `agent-eval demo`,
+  `--suite-out`, and `validate` on the written suite.
+
 ## 0.8.0 (2026-12-26)
 
 Judge calibration. Open ended quality usually ends up labelled pass

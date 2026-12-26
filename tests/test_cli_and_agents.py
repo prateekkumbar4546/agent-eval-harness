@@ -163,6 +163,33 @@ class TestCli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("caught", out)
 
+    def test_demo_command_grades_example_agents(self):
+        code, out, _ = run_cli(["demo"])
+        self.assertEqual(code, 0)
+        self.assertIn("good on smoke v1: 15/15 passed", out)
+        self.assertIn("bad on smoke v1: 0/15 passed", out)
+        self.assertIn("expensive on smoke v1: 15/15 passed", out)
+        self.assertIn("gate FAILED:", out)
+        self.assertIn("cost rose 9900.0%", out)
+
+    def test_demo_suite_out_writes_a_loadable_suite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            written = Path(tmp) / "smoke.json"
+            code, out, _ = run_cli(["demo", "--suite-out", str(written)])
+            self.assertEqual(code, 0)
+            self.assertIn(f"wrote bundled suite to {written}", out)
+            suite = load_suite(written)
+            self.assertEqual(suite.name, "smoke")
+            self.assertEqual(len(suite.tasks), 15)
+
+    def test_bundled_suite_matches_the_example_suite(self):
+        # The demo grades the bundled copy and the docs grade the
+        # example copy. If they drift, the documented numbers stop
+        # matching the demo, so the copies must stay identical.
+        from agent_eval.demo import bundled_suite_text
+        self.assertEqual(json.loads(bundled_suite_text()),
+                         json.loads(SMOKE.read_text(encoding="utf-8")))
+
 
 if __name__ == "__main__":
     unittest.main()

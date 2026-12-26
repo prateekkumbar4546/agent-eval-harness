@@ -9,6 +9,7 @@ only.
 from .accounting import PriceTable, percentile, summarise
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
 from .contracts import Contract, check_invariant
+from .demo import load_bundled_suite, run_demo
 from .failures import (
     CATEGORY_DESCRIPTIONS,
     FAILURE_CATEGORIES,
@@ -59,7 +60,7 @@ from .stats import (
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -77,10 +78,10 @@ __all__ = [
     "expensive_agent", "expected_calibration_error",
     "extract_number", "failures_markdown", "good_agent",
     "grade", "holm_adjust", "judge_markdown",
-    "leaderboard_markdown", "load_suite", "mcnemar_exact_p", "pass_at_k",
+    "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",
-    "report_markdown", "run_sampling", "run_seeded_faults", "run_suite",
+    "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
     "slices_markdown", "summarise_failures", "summarise_sampling",
     "summarise_trend", "trend_markdown",

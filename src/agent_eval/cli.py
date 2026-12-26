@@ -1,5 +1,6 @@
 """Command line interface.
 
+    python -m agent_eval demo
     python -m agent_eval run --suite examples/suites/smoke.json --agent good
     python -m agent_eval report --input report.json
     python -m agent_eval compare --baseline base.json --candidate cand.json
@@ -29,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .agents import AGENTS, AGENT_DESCRIPTIONS
+from .demo import run_demo
 from .failures import failures_markdown, summarise_failures
 from .judge import JudgeGateThresholds, calibrate_judges, judge_markdown
 from .leaderboard import leaderboard_markdown, report_markdown
@@ -59,6 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
         prog="agent-eval",
         description="Run task suites against agents, grade them, and gate regressions.")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    demo = sub.add_parser(
+        "demo", help="grade the example agents on the bundled smoke "
+                     "suite, no files of your own needed")
+    demo.add_argument("--suite-out",
+                      help="write the bundled suite JSON here so you "
+                           "can edit it into your own")
 
     run = sub.add_parser("run", help="run a suite against an example agent")
     _add_run(run)
@@ -262,6 +271,10 @@ def _write_or_print(text: str, out: str | None) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "demo":
+            print(run_demo(suite_out=args.suite_out), end="")
+            return 0
+
         if args.command == "validate":
             suite = load_suite(args.suite)
             print(f"suite {suite.name} v{suite.version}: {len(suite.tasks)} tasks, valid")

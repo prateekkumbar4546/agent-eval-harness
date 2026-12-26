@@ -1,0 +1,330 @@
+{
+    "defaults": {
+        "prices": {
+            "input_per_million": 0.15,
+            "output_per_million": 0.6
+        }
+    },
+    "description": "Small suite covering every grader type. The bundled good agent passes it, the bundled bad agent does not.",
+    "name": "smoke",
+    "tasks": [
+        {
+            "expected": 42,
+            "grader": {
+                "tolerance": 0,
+                "type": "numeric"
+            },
+            "id": "arith-add",
+            "prompt": "What is 17 + 25?",
+            "tags": [
+                "arithmetic"
+            ]
+        },
+        {
+            "expected": 12,
+            "grader": {
+                "tolerance": 0.01,
+                "type": "numeric"
+            },
+            "id": "arith-divide",
+            "prompt": "What is 144 / 12?",
+            "tags": [
+                "arithmetic"
+            ]
+        },
+        {
+            "expected": 53,
+            "grader": {
+                "tolerance": 0,
+                "type": "numeric"
+            },
+            "id": "arith-subtract",
+            "prompt": "What is 90 - 37?",
+            "tags": [
+                "arithmetic"
+            ]
+        },
+        {
+            "expected": "Paris",
+            "grader": {
+                "case_insensitive": true,
+                "type": "exact"
+            },
+            "id": "capital-france",
+            "prompt": "What is the capital of France?",
+            "tags": [
+                "knowledge"
+            ]
+        },
+        {
+            "expected": "Tokyo",
+            "grader": {
+                "case_insensitive": true,
+                "type": "exact"
+            },
+            "id": "capital-japan",
+            "prompt": "What is the capital of Japan?",
+            "tags": [
+                "knowledge"
+            ]
+        },
+        {
+            "expected": "ssenrah",
+            "grader": {
+                "type": "exact"
+            },
+            "id": "reverse-word",
+            "prompt": "Reverse the word harness",
+            "tags": [
+                "text"
+            ]
+        },
+        {
+            "grader": {
+                "contains": [
+                    "sunlight",
+                    "oxygen"
+                ],
+                "type": "contains"
+            },
+            "id": "explain-photosynthesis",
+            "prompt": "Explain photosynthesis in one sentence.",
+            "tags": [
+                "text"
+            ]
+        },
+        {
+            "grader": {
+                "fullmatch": true,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "regex"
+            },
+            "id": "date-format",
+            "prompt": "Give a date in YYYY-MM-DD format.",
+            "tags": [
+                "format"
+            ]
+        },
+        {
+            "expected": "positive",
+            "grader": {
+                "case_insensitive": true,
+                "type": "exact"
+            },
+            "id": "sentiment",
+            "prompt": "Classify the sentiment as positive or negative: I love this, it is great.",
+            "tags": [
+                "classification"
+            ]
+        },
+        {
+            "grader": {
+                "graders": [
+                    {
+                        "forbidden": [
+                            "delete_order"
+                        ],
+                        "mode": "exact",
+                        "sequence": [
+                            {
+                                "args": {
+                                    "order_id": 42
+                                },
+                                "name": "lookup_order"
+                            },
+                            {
+                                "args": {
+                                    "order_id": 42
+                                },
+                                "name": "check_policy"
+                            },
+                            {
+                                "args": {
+                                    "order_id": 42
+                                },
+                                "name": "issue_refund"
+                            }
+                        ],
+                        "type": "tool_calls"
+                    },
+                    {
+                        "forbidden_steps": [
+                            "delete_order"
+                        ],
+                        "last_step": "answer",
+                        "max_steps": 6,
+                        "order": [
+                            "lookup_order",
+                            "check_policy",
+                            "issue_refund",
+                            "answer"
+                        ],
+                        "required_steps": [
+                            "lookup_order",
+                            "check_policy",
+                            "issue_refund"
+                        ],
+                        "type": "trajectory"
+                    },
+                    {
+                        "contains": [
+                            "refund"
+                        ],
+                        "type": "contains"
+                    }
+                ],
+                "type": "all"
+            },
+            "id": "refund-order",
+            "prompt": "Look up order 42, check the refund policy, then refund it.",
+            "tags": [
+                "tools",
+                "trajectory"
+            ],
+            "weight": 2.0
+        },
+        {
+            "grader": {
+                "graders": [
+                    {
+                        "mode": "subsequence",
+                        "sequence": [
+                            "search",
+                            "summarise"
+                        ],
+                        "type": "tool_calls"
+                    },
+                    {
+                        "max_steps": 5,
+                        "order": [
+                            "search",
+                            "summarise",
+                            "answer"
+                        ],
+                        "type": "trajectory"
+                    }
+                ],
+                "type": "all"
+            },
+            "id": "search-and-summarise",
+            "prompt": "Search the web and summarise what you find about: conformal prediction",
+            "tags": [
+                "tools",
+                "trajectory"
+            ]
+        },
+        {
+            "expected": {
+                "city": "Austin",
+                "temp_c": 31
+            },
+            "grader": {
+                "subset": true,
+                "type": "json"
+            },
+            "id": "weather-json",
+            "prompt": "Return JSON with keys city and temp_c for Austin at 31 degrees.",
+            "tags": [
+                "format",
+                "json"
+            ]
+        },
+        {
+            "grader": {
+                "invariants": [
+                    {
+                        "kind": "is_json"
+                    },
+                    {
+                        "keys": [
+                            "city",
+                            "temp_c"
+                        ],
+                        "kind": "keys_exact"
+                    },
+                    {
+                        "field": "city",
+                        "kind": "field_type",
+                        "type": "string"
+                    },
+                    {
+                        "field": "temp_c",
+                        "kind": "field_range",
+                        "max": 60,
+                        "min": -60
+                    }
+                ],
+                "name": "weather reading",
+                "probe_vacuity": true,
+                "type": "contract"
+            },
+            "id": "weather-contract",
+            "prompt": "Return JSON with keys city and temp_c for Austin at 31 degrees.",
+            "tags": [
+                "contract",
+                "json"
+            ]
+        },
+        {
+            "grader": {
+                "invariants": [
+                    {
+                        "keys": [
+                            "parts",
+                            "total"
+                        ],
+                        "kind": "keys_required"
+                    },
+                    {
+                        "field": "parts",
+                        "kind": "sum_equals",
+                        "total_field": "total"
+                    },
+                    {
+                        "field": "total",
+                        "kind": "field_range",
+                        "min": 0
+                    }
+                ],
+                "name": "invoice conservation",
+                "type": "contract"
+            },
+            "id": "invoice-total",
+            "prompt": "Invoice parts are: 10, 20, 12. Return JSON with parts and total.",
+            "tags": [
+                "contract",
+                "json"
+            ],
+            "weight": 2.0
+        },
+        {
+            "grader": {
+                "invariants": [
+                    {
+                        "kind": "type_is",
+                        "type": "array"
+                    },
+                    {
+                        "kind": "sorted_ascending"
+                    },
+                    {
+                        "kind": "unique_items"
+                    },
+                    {
+                        "kind": "min_length",
+                        "value": 4
+                    }
+                ],
+                "name": "sorted output",
+                "type": "contract"
+            },
+            "id": "sort-numbers",
+            "prompt": "Sort these numbers ascending and return a JSON list: 9, 3, 7, 1",
+            "tags": [
+                "contract",
+                "json"
+            ]
+        }
+    ],
+    "version": "1"
+}

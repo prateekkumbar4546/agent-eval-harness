@@ -14,6 +14,42 @@ fail and the numbers that moved.
 
 Standard library only. No network, no keys, no build step.
 
+## Install
+
+This project is not on PyPI, and the `agent-eval-harness` name there
+is a different project, so install from the repository:
+
+```console
+$ pip install git+https://github.com/prateekkumbar4546/agent-eval-harness.git
+$ agent-eval demo
+good on smoke v1: 15/15 passed (pass rate 100.0%, weighted score 1.000, cost $0.0003, p95 latency 240.0ms)
+bad on smoke v1: 0/15 passed (pass rate 0.0%, weighted score 0.266, cost $0.0009, p95 latency 960.0ms)
+expensive on smoke v1: 15/15 passed (pass rate 100.0%, weighted score 1.000, cost $0.0292, p95 latency 720.0ms)
+
+Same answers as good, one hundred times the cost. A pass rate alone calls those runs equal:
+good vs expensive, cost and latency gated:
+gate FAILED:
+- cost rose 9900.0% ($0.0003 to $0.0292), allowed 10.0%
+- p95 latency rose 200.0% (240.0ms to 720.0ms), allowed 50.0%
+```
+
+The demo needs no files of your own. The 15-task smoke suite ships
+inside the package, and the three example agents are rule based, not
+models, with reported token counts, costs, and latencies baked into
+the example code. Write the suite out and edit it into your own:
+
+```console
+$ agent-eval demo --suite-out smoke.json
+$ agent-eval validate --suite smoke.json
+suite smoke v1: 15 tasks, valid
+$ agent-eval run --suite smoke.json --agent bad --fail-under 0.9
+```
+
+Requires Python 3.10 or newer. To work from a checkout instead, clone
+the repository and use the `PYTHONPATH=src python3 -m agent_eval`
+form shown below. The installed `agent-eval` command and
+`python3 -m agent_eval` are the same CLI.
+
 ## Quick start
 
 ```console
