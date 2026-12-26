@@ -1,6 +1,6 @@
 {
-  "total": 45,
-  "caught": 45,
+  "total": 50,
+  "caught": 50,
   "missed": [],
   "results": [
     {
@@ -264,6 +264,36 @@
     {
       "fault": "three runs presented as a trend",
       "mechanism": "trend validation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "always-pass judge at 90% accuracy called trustworthy",
+      "mechanism": "judge calibration",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "coin-flip judge called trustworthy",
+      "mechanism": "judge calibration",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "overconfident judge called trustworthy",
+      "mechanism": "judge ECE",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "twelve perfect labels presented as a proven judge",
+      "mechanism": "judge small-sample guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "two judges agreeing with each other while both always pass",
+      "mechanism": "judge calibration",
       "caught": true,
       "error": null
     },

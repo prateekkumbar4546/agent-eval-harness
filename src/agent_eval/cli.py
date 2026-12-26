@@ -11,6 +11,7 @@
     python -m agent_eval failures --inputs a.json b.json
     python -m agent_eval slices --baseline base.json --candidate cand.json
     python -m agent_eval trend --inputs run1.json run2.json run3.json run4.json run5.json
+    python -m agent_eval judge --input labels.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
 
@@ -29,6 +30,7 @@ from pathlib import Path
 
 from .agents import AGENTS, AGENT_DESCRIPTIONS
 from .failures import failures_markdown, summarise_failures
+from .judge import JudgeGateThresholds, calibrate_judges, judge_markdown
 from .leaderboard import leaderboard_markdown, report_markdown
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, run_suite
@@ -172,6 +174,31 @@ def build_parser() -> argparse.ArgumentParser:
     trend.add_argument("--fail-on-decline", action="store_true",
                        help="exit 1 when the verdict is declining")
 
+    judge = sub.add_parser(
+        "judge", help="calibrate judges against gold labels: kappa, "
+                      "per class precision and recall, ECE, and a "
+                      "gating verdict")
+    judge.add_argument("--input", required=True,
+                       help='JSON file: {"gold": [...], "judges": '
+                            '{"name": [...] or {"labels": [...], '
+                            '"confidences": [...]}}}')
+    judge.add_argument("--bins", type=int, default=10,
+                       help="equal width confidence bins for ECE")
+    judge.add_argument("--confidence", type=float, default=0.95,
+                       help="confidence for Wilson accuracy intervals")
+    judge.add_argument("--min-items", type=int, default=50,
+                       help="smallest gold set that can earn a "
+                            "gating verdict")
+    judge.add_argument("--min-kappa", type=float, default=0.80)
+    judge.add_argument("--max-ece", type=float, default=0.05)
+    judge.add_argument("--json", action="store_true", help="print JSON")
+    judge.add_argument("--markdown", action="store_true",
+                       help="print a markdown table")
+    judge.add_argument("--out", help="write output here instead of stdout")
+    judge.add_argument("--fail-if-untrustworthy", action="store_true",
+                       help="exit 1 when any judge is not trustworthy "
+                            "for gating")
+
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
     bench.add_argument("--json", action="store_true", help="print full JSON")
@@ -179,6 +206,49 @@ def build_parser() -> argparse.ArgumentParser:
     validate = sub.add_parser("validate", help="validate a suite file")
     validate.add_argument("--suite", required=True)
     return parser
+
+
+def _judge_payload(payload):
+    """Gold labels, judge labels, and confidences from a JSON file.
+
+    Accepts {"gold": [...], "judges": {"name": [...]}} with an
+    optional {"labels": [...], "confidences": [...]} per judge, or a
+    single "judge" list. Anything else is an input error that says
+    what shape was expected, not a traceback.
+    """
+    if not isinstance(payload, dict) or "gold" not in payload:
+        raise ValueError(
+            'judge input must be a JSON object with "gold" labels and '
+            '"judges" (or a single "judge")')
+    gold = payload["gold"]
+    if not isinstance(gold, list):
+        raise ValueError('"gold" must be a list of labels')
+    raw = payload.get("judges")
+    if raw is None and "judge" in payload:
+        raw = {"judge": payload["judge"]}
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(
+            '"judges" must be an object mapping judge names to label '
+            'lists, or supply a single "judge" list')
+    judges = {}
+    confidences = {}
+    for name, entry in raw.items():
+        if isinstance(entry, dict):
+            labels = entry.get("labels")
+            conf = entry.get("confidences")
+        else:
+            labels, conf = entry, None
+        if not isinstance(labels, list):
+            raise ValueError(
+                f'judge {name!r} must be a list of labels or an '
+                f'object with "labels" and optional "confidences"')
+        if conf is not None and not isinstance(conf, list):
+            raise ValueError(
+                f'judge {name!r} "confidences" must be a list of '
+                f'numbers between 0 and 1')
+        judges[name] = labels
+        confidences[name] = conf
+    return gold, judges, confidences
 
 
 def _write_or_print(text: str, out: str | None) -> None:
@@ -369,6 +439,28 @@ def main(argv: list[str] | None = None) -> int:
                 text = summary.summary() + "\n"
             _write_or_print(text, args.out)
             if args.fail_on_decline and summary.verdict == "declining":
+                return 1
+            return 0
+
+        if args.command == "judge":
+            payload = json.loads(
+                Path(args.input).read_text(encoding="utf-8"))
+            gold, judges, confidences = _judge_payload(payload)
+            summary = calibrate_judges(
+                gold, judges, confidences, bins=args.bins,
+                confidence=args.confidence,
+                thresholds=JudgeGateThresholds(
+                    min_items=args.min_items, min_kappa=args.min_kappa,
+                    max_ece=args.max_ece))
+            if args.json:
+                text = json.dumps(summary.to_dict(), indent=2) + "\n"
+            elif args.markdown:
+                text = judge_markdown(summary)
+            else:
+                text = summary.summary() + "\n"
+            _write_or_print(text, args.out)
+            if args.fail_if_untrustworthy and len(
+                    summary.trustworthy_judges) != len(summary.judges):
                 return 1
             return 0
 

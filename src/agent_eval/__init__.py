@@ -20,6 +20,18 @@ from .failures import (
     summarise_failures,
 )
 from .graders import GRADERS, extract_number, grade
+from .judge import (
+    CalibrationBin,
+    ClassMetrics,
+    JudgeCalibration,
+    JudgeCalibrationSummary,
+    JudgeGateThresholds,
+    calibrate_judge,
+    calibrate_judges,
+    cohens_kappa,
+    expected_calibration_error,
+    judge_markdown,
+)
 from .leaderboard import leaderboard_markdown, report_markdown
 from .models import AgentInput, AgentResult, GradeResult, Suite, Task, ToolCall
 from .regression import GateConfig, GateResult, compare_reports
@@ -47,19 +59,24 @@ from .stats import (
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
-    "CategorySummary", "FailureClassification", "FailureSummary",
-    "GateConfig", "GateResult", "GradeResult", "PriceTable",
+    "CalibrationBin", "CategorySummary", "ClassMetrics",
+    "FailureClassification", "FailureSummary",
+    "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
+    "JudgeCalibrationSummary", "JudgeGateThresholds", "PriceTable",
     "RepeatedSummary", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
-    "bad_agent", "check_invariant", "classify_failure", "compare_reports",
+    "bad_agent", "calibrate_judge", "calibrate_judges",
+    "check_invariant", "classify_failure", "cohens_kappa",
+    "compare_reports",
     "compare_slices", "compare_statistically", "empty_agent",
-    "expensive_agent", "extract_number", "failures_markdown", "good_agent",
-    "grade", "holm_adjust",
+    "expensive_agent", "expected_calibration_error",
+    "extract_number", "failures_markdown", "good_agent",
+    "grade", "holm_adjust", "judge_markdown",
     "leaderboard_markdown", "load_suite", "mcnemar_exact_p", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",

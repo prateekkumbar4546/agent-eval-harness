@@ -76,7 +76,11 @@ good vs bad by tag slice (Holm-adjusted verdicts):
   ...
   masked regressions: []
 
-seeded faults caught: 45/45
+judge calibration against gold labels:
+  careful: accuracy 0.920, kappa 0.840, verdict trustworthy_for_gating
+  lenient: accuracy 0.500, kappa 0.000, verdict not_trustworthy
+
+seeded faults caught: 50/50
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -445,6 +449,101 @@ count must likewise resolve p-values below the level. `--json` and
 markdown with a Wilson interval per run. In Python:
 `summarise_trend`, `trend_markdown`.
 
+## Judge calibration: measure the grader before it gates
+
+Deterministic graders cannot score tone or helpfulness, so open ended
+quality usually ends up with a model or a human labelling outputs pass
+or fail, and that label then gates releases. The judge is part of the
+measurement, and an unmeasured judge is how an eval lies quietly. A
+judge that passes everything scores 90% accuracy on a gold set that is
+90% passing, and a gate built on it catches nothing at all. Accuracy
+cannot see that. Cohen's kappa can: agreement beyond what the label
+frequencies alone predict is exactly 0 for that judge, because
+agreeing with the majority label is not judgement.
+
+`judge` calibrates one or more judges against gold labels:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval judge --input labels.json
+judge calibration (100 gold items, 2 judge(s), 95% Wilson intervals):
+  careful: accuracy 0.920 (95% Wilson 0.850 to 0.959), kappa 0.840, macro F1 0.920, balanced accuracy 0.920
+    confusion (rows gold, columns judge): fail: fail=46, pass=4; pass: fail=4, pass=46
+    fail: precision 0.920, recall 0.920, F1 0.920 (support 50, predicted 50)
+    pass: precision 0.920, recall 0.920, F1 0.920 (support 50, predicted 50)
+    ECE 0.000 over 10 bins (1 non-empty) (mean confidence 0.920, accuracy 0.920, gap +0.000)
+    verdict: trustworthy_for_gating
+    ...
+  lenient: accuracy 0.500 (95% Wilson 0.404 to 0.596), kappa 0.000, macro F1 0.333, balanced accuracy 0.500
+    confusion (rows gold, columns judge): fail: fail=0, pass=50; pass: fail=0, pass=50
+    fail: precision 0.000, recall 0.000, F1 0.000 (support 50, predicted 0)
+    ...
+    verdict: not_trustworthy
+  pairwise kappa careful vs lenient: 0.000
+  best by kappa: careful (ranked on this gold set; see its verdict before gating on it)
+```
+
+The input is a JSON file with `gold` labels and a `judges` object
+mapping names to label lists, or to `{"labels": [...],
+"confidences": [...]}` when the judge states a confidence per label.
+Four pieces, each answering a different question. Kappa asks whether
+the judge agrees with gold beyond the base rate. Per class precision,
+recall, and F1 with the confusion matrix ask where it is blind: a
+judge can be excellent on the common class and miss the rare one, and
+the rare class is usually the one the gate exists for, so recall on
+the failing class is reported by name. Expected calibration error
+(ECE) asks whether stated confidence means what it claims: items are
+grouped into equal width confidence bins and ECE is the count
+weighted mean gap between confidence and accuracy per bin. A judge
+that is right 92% of the time and says 99% has an ECE of 0.070 and
+does not earn a gating verdict on the strength of its labels, because
+any threshold or routing built on its confidence inherits the gap.
+The same labels stated at 0.92 have an ECE of 0.000 and pass. Empty
+bins contribute nothing, so the bin table ships with the number:
+ECE says nothing about confidence ranges the judge never uses, and
+one wide bin can hide miscalibration that ten bins expose.
+
+The verdict is coarse on purpose, like the others here.
+`trustworthy_for_gating` needs every documented threshold to clear:
+at least 50 gold items, kappa at least 0.80, macro F1 at least 0.80,
+the Wilson lower bound on accuracy at least 0.80 (the interval, not
+the point estimate, so a small gold set must be cleaner than a large
+one), at least two gold classes with at least 10 items in the
+thinnest class, worst class recall at least 0.70, and ECE at most
+0.05 when confidences were supplied. Every verdict lists each check
+as pass or fail with its number, and the thresholds live in
+`JudgeGateThresholds` where a team can move them instead of arguing
+with a hidden constant. Below 50 gold items the verdict is
+`inconclusive_small_sample` however clean the labels look: 12 of 12
+perfect still leaves true accuracy anywhere above 0.758 at 95%
+confidence, and the per class numbers behind it are thinner still.
+A middling judge (kappa at least 0.60, accuracy at least 0.80, no
+gross miscalibration) is `use_with_caution`, useful with a human in
+the loop and not as the only gate. Anything else is
+`not_trustworthy`. `--fail-if-untrustworthy` makes CI exit 1 when any
+judge in the file is not trustworthy for gating, `--json` and
+`--markdown` give machine readable and pull-request forms, and
+`--min-items`, `--min-kappa`, and `--max-ece` move the thresholds
+from the command line.
+
+Two traps get named rather than averaged away. A gold set with a
+single class, or five items of the failing class, cannot certify a
+judge: perfect labels there earn `use_with_caution` with a warning to
+oversample the thin class instead of lowering the bar. And pairwise
+kappa between judges is reported as context, never as evidence: two
+always-pass judges agree with each other perfectly (pairwise kappa
+1.0) and neither is trustworthy, because agreement between judges is
+not agreement with reality. Gold is the arbiter. In Python:
+`calibrate_judge`, `calibrate_judges`, `cohens_kappa`,
+`expected_calibration_error`, `judge_markdown`.
+
+One limit to keep in mind: calibration measures agreement with gold,
+nothing more. Gold labels that are wrong, or a gold set that does not
+resemble the traffic the judge will gate, produce a precise verdict
+about the wrong question. Ranking several judges on the same gold set
+and picking the winner is also a selection effect, so the ranking
+orders candidates and the winner's own verdict is what certifies it,
+or does not.
+
 ## pass@k and pass^k: capability is not reliability
 
 Repeated runs also answer the two questions a single pass rate
@@ -566,13 +665,15 @@ the table.
 - `trend --inputs a.json b.json c.json d.json e.json` tests the
   ordering of a run sequence, oldest first, for slow drift no
   pairwise gate can see.
+- `judge --input labels.json` calibrates judges against gold labels:
+  kappa, per class precision and recall, ECE, and a gating verdict.
   `passk --inputs a.json b.json c.json` computes the same summary
   from saved repeated runs.
 
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 45 seeded faults
+faults and check they are caught. `benchmark` runs 50 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -591,26 +692,37 @@ headline, one noisy slice among many that must not be called a
 regression, a retagged task compared as if nothing changed, a slow
 decline no single step gate catches, one bad final run that must
 not be called a declining trend, three runs presented as a trend,
-and a vacuous contract.
+an always-pass judge at 90% accuracy called trustworthy, a coin-flip
+judge called trustworthy, an overconfident judge called trustworthy,
+twelve perfect labels presented as a proven judge, two judges
+agreeing with each other while both always pass, and a vacuous
+contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 45/45 caught
+seeded faults: 50/50 caught
 ```
 
-Current result: 45 of 45 caught. `benchmarks/seeded_faults.py` writes
+Current result: 50 of 50 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
 ## Limits, stated plainly
 
-- Graders are deterministic. There is no model based judging, so open
-  ended quality (tone, style, helpfulness) is out of scope. Where a
-  task needs judgement, encode the checkable part as a contract and
-  review the rest by hand.
+- Graders are deterministic. There is no model based judging built
+  in, so open ended quality (tone, style, helpfulness) is out of
+  scope for the graders. Where a task needs judgement, encode the
+  checkable part as a contract, and if a judge labels the rest,
+  calibrate that judge against gold first: the calibration above
+  measures agreement with gold, and gold that is wrong or
+  unrepresentative makes the verdict precise about the wrong
+  question. Kappa also has a known prevalence behaviour: on a very
+  skewed gold set a good judge can score a modest kappa, which is
+  why per class recall and the confusion matrix ship next to it
+  instead of kappa standing alone.
 - One run is still one sample. The intervals quantify uncertainty
   from a finite task set, and repeated runs expose flaky tasks, but
   neither fixes a suite that does not resemble production traffic.
@@ -653,15 +765,15 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 282 tests in 3.7s
+Ran 332 tests in 3.8s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
-failures, slices, trend, leaderboard, seeded faults,
-example agents, CLI), `examples/` the smoke suite and demos, `tests/`
+failures, slices, trend, judge calibration, leaderboard, seeded
+faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
 

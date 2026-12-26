@@ -14,6 +14,7 @@ from typing import Any, Callable
 from .contracts import Contract
 from .failures import classify_failure, summarise_failures
 from .graders import grade
+from .judge import calibrate_judge, calibrate_judges
 from .models import AgentResult, Task, ToolCall
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, TaskOutcome
@@ -326,6 +327,37 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("three runs presented as a trend", "trend validation",
          lambda: _raises_value_error(lambda: summarise_trend(
              _count_sequence([38, 36, 34])))),
+        ("always-pass judge at 90% accuracy called trustworthy",
+         "judge calibration",
+         lambda: (lambda r: r.accuracy == 0.9 and r.kappa == 0.0
+                  and r.verdict == "not_trustworthy")(
+             calibrate_judge(["pass"] * 90 + ["fail"] * 10,
+                             ["pass"] * 100))),
+        ("coin-flip judge called trustworthy", "judge calibration",
+         lambda: (lambda r: r.kappa == 0.0
+                  and r.verdict == "not_trustworthy")(
+             calibrate_judge(["pass"] * 50 + ["fail"] * 50,
+                             ["pass", "fail"] * 50))),
+        ("overconfident judge called trustworthy", "judge ECE",
+         lambda: (lambda r: r.accuracy == 0.92 and r.ece > 0.05
+                  and not r.trustworthy)(
+             calibrate_judge(
+                 ["pass"] * 100 + ["fail"] * 100,
+                 ["pass"] * 92 + ["fail"] * 8
+                 + ["fail"] * 92 + ["pass"] * 8,
+                 [0.99] * 200))),
+        ("twelve perfect labels presented as a proven judge",
+         "judge small-sample guard",
+         lambda: calibrate_judge(
+             ["pass", "fail"] * 6, ["pass", "fail"] * 6
+         ).verdict == "inconclusive_small_sample"),
+        ("two judges agreeing with each other while both always pass",
+         "judge calibration",
+         lambda: (lambda s: s.pairwise_kappa["a vs b"] == 1.0
+                  and s.trustworthy_judges == [])(
+             calibrate_judges(
+                 ["pass"] * 90 + ["fail"] * 10,
+                 {"a": ["pass"] * 100, "b": ["pass"] * 100}))),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),

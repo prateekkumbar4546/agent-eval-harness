@@ -9,8 +9,8 @@ Run from the repo root:
 from pathlib import Path
 
 from agent_eval import (
-    AGENTS, AgentResult, GateConfig, compare_reports, compare_slices,
-    leaderboard_markdown,
+    AGENTS, AgentResult, GateConfig, calibrate_judges, compare_reports,
+    compare_slices, leaderboard_markdown,
     load_suite, run_sampling, run_seeded_faults, run_suite,
     summarise_failures,
 )
@@ -63,6 +63,19 @@ def main() -> None:
               f"(delta {item.pass_rate_delta:+.3f}, "
               f"Holm p = {item.mcnemar_p_holm:.4f}) {item.verdict}")
     print(f"  masked regressions: {slices.masked_regressions}")
+
+    print()
+    # A judge that passes everything is only as good as the base
+    # rate. Kappa says so; accuracy alone would not.
+    gold = ["pass"] * 50 + ["fail"] * 50
+    careful = (["pass"] * 46 + ["fail"] * 4
+               + ["fail"] * 46 + ["pass"] * 4)
+    calibration = calibrate_judges(
+        gold, {"careful": careful, "lenient": ["pass"] * 100})
+    print("judge calibration against gold labels:")
+    for judge in calibration.judges:
+        print(f"  {judge.name}: accuracy {judge.accuracy:.3f}, "
+              f"kappa {judge.kappa:.3f}, verdict {judge.verdict}")
 
     print()
     faults = run_seeded_faults()

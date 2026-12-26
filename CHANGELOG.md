@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.8.0 (2026-12-26)
+
+Judge calibration. Open ended quality usually ends up labelled pass
+or fail by a model or a human, and that label then gates releases,
+but nothing here measured the judge. An always-pass judge is 90%
+accurate on a gold set that is 90% passing and stops nothing, and
+accuracy alone calls that good.
+
+- `judge` command, `calibrate_judge`, and `calibrate_judges`: gold
+  labels plus one or more judge label sets, with optional per label
+  confidences. Cohen's kappa (agreement beyond what the label
+  frequencies predict; the always-pass judge scores exactly 0), per
+  class precision, recall, and F1 with support and predicted counts,
+  the confusion matrix, macro and weighted F1, balanced accuracy,
+  and a Wilson interval on accuracy. Pairwise kappa between judges
+  is reported as context: two always-pass judges agree perfectly and
+  neither is trustworthy.
+- Expected calibration error when confidences are supplied: equal
+  width bins, count weighted mean gap between stated confidence and
+  accuracy, with the bin table and the signed confidence gap. A
+  judge right 92% of the time that states 0.99 has an ECE of 0.070
+  and is blocked from a gating verdict by the number it reports;
+  the same labels stated at 0.92 have an ECE of 0.000 and pass.
+  `cohens_kappa` and `expected_calibration_error` are exported for
+  reuse, and `judge_markdown` gives the pull-request table.
+- A gating verdict with documented, configurable thresholds in
+  `JudgeGateThresholds`: at least 50 gold items, kappa at least
+  0.80, macro F1 at least 0.80, Wilson lower bound on accuracy at
+  least 0.80, at least two gold classes with at least 10 items in
+  the thinnest class, worst class recall at least 0.70, and ECE at
+  most 0.05 when confidences exist. Every verdict lists each check
+  pass or fail with its number. Below the item minimum the verdict
+  is `inconclusive_small_sample` however clean the labels look (12
+  of 12 perfect still leaves accuracy above only 0.758 at 95%
+  confidence); a middling judge is `use_with_caution`; anything else
+  is `not_trustworthy`. Single class gold and thin rare classes warn
+  and cannot certify a judge. `--fail-if-untrustworthy` exits 1 for
+  CI; `--json` and `--markdown` forms included.
+- Input guardrails: gold and judge labels must line up item for
+  item, confidences must be numbers between 0 and 1, and a None
+  label is an error pointing at an explicit `abstain` label, so a
+  missing judgement is measured instead of hidden.
+- Seeded-fault benchmark grows to 50 faults: an always-pass judge at
+  90% accuracy, a coin-flip judge, an overconfident judge, twelve
+  perfect labels presented as a proven judge, and two judges
+  agreeing while both always pass must all be caught. 50 of 50
+  caught.
+- 332 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.7.0 (2026-12-26)
 
 Run-over-run trend. Pairwise gates compare two runs, so quality

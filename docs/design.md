@@ -8,7 +8,10 @@ than they get credit for: exact answers, required terms, numeric
 tolerance, tool sequences with arguments, trajectory shape, and output
 contracts. What they cannot cover, tone and open ended helpfulness,
 should be named as uncovered rather than scored by a judge whose own
-error rate is unknown.
+error rate is unknown. When a judge is used anyway, its error rate
+stops being unknown: calibration against gold labels measures it
+before the judge is trusted with a gate, which is the subject of the
+last section below.
 
 ## Why the agent cannot see the grader
 
@@ -53,7 +56,7 @@ regression signal and is not one.
 
 ## Why a seeded-fault benchmark
 
-Graders are code, and code has bugs. The benchmark injects 45 known
+Graders are code, and code has bugs. The benchmark injects 50 known
 faults, one per failure mode the harness claims to catch, and fails if
 any slips through. It runs in CI next to the unit tests. When a new
 grader or invariant is added, it should arrive with a seeded fault
@@ -170,3 +173,42 @@ at a 5% level the verdict is decided before the data is read.
 Refusing the input, with the arithmetic in the error, beats a
 confident `no_clear_trend` that could not have come out any other
 way.
+
+## Why judge calibration gates on kappa, recall, and ECE together
+
+A judge label that gates a release is a grader, and graders here are
+measured before they are trusted. Accuracy alone cannot do that job,
+because accuracy rewards agreeing with the majority class: an
+always-pass judge is 90% accurate on a 90% passing gold set and stops
+nothing. Cohen's kappa subtracts the agreement the label frequencies
+already predict, so that judge scores 0. But kappa alone is not
+enough either. It has a prevalence behaviour where a good judge on a
+very skewed gold set scores a modest kappa, and it says nothing about
+which class is being missed. Per class recall fills that gap, and the
+failing class is the one a gate exists for, so the verdict floors the
+worst class recall and requires every gold class to have enough
+support to measure. A judge perfect on five failing items has not
+been measured on stopping failures.
+
+Confidence is a separate claim from the label, so it gets a separate
+measurement. ECE compares stated confidence with observed accuracy in
+equal width bins. A judge right 92% of the time that says 99% has
+good labels and a dishonest number, and anything routing or
+thresholding on that number inherits the gap, so ECE can block a
+gating verdict that the labels alone would earn. The bin table ships
+with the number because ECE is silent about confidence ranges the
+judge never uses, and a single wide bin can average miscalibration
+away.
+
+The verdict thresholds are defaults in the open, in
+`JudgeGateThresholds`, with every check listed pass or fail next to
+its number. The accuracy floor applies to the Wilson lower bound
+rather than the point estimate, and below a minimum gold set size the
+verdict is inconclusive however clean the labels look, for the same
+reason three clean runs are not proven reliability elsewhere in this
+harness. Pairwise agreement between judges is reported as context and
+never as evidence: two judges can agree perfectly and both be wrong
+in the same direction. Gold is the arbiter, which is also the limit:
+calibration measures agreement with gold, and wrong or
+unrepresentative gold makes the verdict precise about the wrong
+question.
