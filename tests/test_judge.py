@@ -381,7 +381,7 @@ class TestMultipleJudges(unittest.TestCase):
             gold, {"honest": judge, "quiet": judge},
             confidences={"honest": [0.92] * 200})
         by_name = {j.name: j for j in summary.judges}
-        self.assertEqual(by_name["honest"].ece, 0.0)
+        self.assertAlmostEqual(by_name["honest"].ece, 0.0)
         self.assertIsNone(by_name["quiet"].ece)
 
     def test_unknown_confidence_judge_rejected(self):
