@@ -10,6 +10,7 @@
     python -m agent_eval leaderboard --inputs a.json b.json
     python -m agent_eval failures --inputs a.json b.json
     python -m agent_eval slices --baseline base.json --candidate cand.json
+    python -m agent_eval trend --inputs run1.json run2.json run3.json run4.json run5.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
 
@@ -36,6 +37,7 @@ from .seeded_faults import run_seeded_faults
 from .slices import compare_slices, slices_markdown
 from .stats import compare_statistically, summarise_repeated
 from .suites import SuiteError, load_suite
+from .trend import summarise_trend, trend_markdown
 
 
 def _add_run(parser: argparse.ArgumentParser) -> None:
@@ -152,6 +154,23 @@ def build_parser() -> argparse.ArgumentParser:
                         help="exit 1 when any tag regresses after Holm "
                              "correction, even if the overall pass rate "
                              "held or improved")
+
+    trend = sub.add_parser(
+        "trend", help="trend over saved runs, oldest first: slow drift "
+                      "no single step gate can see")
+    trend.add_argument("--inputs", nargs="+", required=True,
+                       help="saved run reports, oldest first")
+    trend.add_argument("--confidence", type=float, default=0.95)
+    trend.add_argument("--permutations", type=int, default=2000,
+                       help="permutations for the trend p-value")
+    trend.add_argument("--seed", type=int, default=0,
+                       help="permutation seed, fixed so CI results reproduce")
+    trend.add_argument("--json", action="store_true", help="print JSON")
+    trend.add_argument("--markdown", action="store_true",
+                       help="print a markdown table")
+    trend.add_argument("--out", help="write output here instead of stdout")
+    trend.add_argument("--fail-on-decline", action="store_true",
+                       help="exit 1 when the verdict is declining")
 
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
@@ -334,6 +353,22 @@ def main(argv: list[str] | None = None) -> int:
                 text = summary.summary() + "\n"
             _write_or_print(text, args.out)
             if args.fail_on_slice_regression and summary.regressed_slices:
+                return 1
+            return 0
+
+        if args.command == "trend":
+            reports = [RunReport.load(path) for path in args.inputs]
+            summary = summarise_trend(
+                reports, confidence=args.confidence,
+                permutations=args.permutations, seed=args.seed)
+            if args.json:
+                text = json.dumps(summary.to_dict(), indent=2) + "\n"
+            elif args.markdown:
+                text = trend_markdown(summary)
+            else:
+                text = summary.summary() + "\n"
+            _write_or_print(text, args.out)
+            if args.fail_on_decline and summary.verdict == "declining":
                 return 1
             return 0
 

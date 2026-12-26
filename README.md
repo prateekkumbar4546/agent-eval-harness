@@ -76,7 +76,7 @@ good vs bad by tag slice (Holm-adjusted verdicts):
   ...
   masked regressions: []
 
-seeded faults caught: 42/42
+seeded faults caught: 45/45
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -382,6 +382,69 @@ Slice on tags the suite already carries. A tag drawn around the
 failures afterwards will look significant no matter what correction
 is applied, because the selection happened outside the test.
 
+## Trend: slow drift no single step gate can see
+
+Pairwise gates compare two runs, and that misses the common leak:
+quality drops a little every release, each step is one or two tasks
+and reads as noise, no gate fires, and eight releases later a third
+of the suite is gone. The evidence is not in any one step. It is in
+the ordering of the whole sequence, so `trend` tests the sequence.
+Pass saved runs oldest first:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval trend \
+    --inputs run1.json run2.json run3.json run4.json \
+             run5.json run6.json run7.json run8.json
+trend (8 runs, oldest first, 40 tasks, 95% level, 2000 permutations, seed 0):
+  pass rates: 0.950 0.900 0.850 0.800 0.750 0.700 0.650 0.600
+  Theil-Sen slope -0.0500 pass rate points per run (-0.350 across the observed window), linear slope -0.0500, permutation p = 0.0005
+  first to last -0.350; largest single step -0.050 from run 1 to run 2
+  verdict: declining
+  declining tasks (14): ['t30', 't31', ...]
+```
+
+Two estimators, because they answer different questions. The
+Theil-Sen slope is the median of every pairwise pass rate slope
+between runs, so one catastrophic run cannot manufacture a trend:
+seven flat runs and one bad final run have a Theil-Sen slope of
+exactly zero. The p-value is a seeded permutation test on the
+linear trend contrast of the pass counts. Under no trend the run
+order carries no information, so shuffling it should produce
+contrasts as large as the observed one about as often as the
+p-value says. The observed ordering counts as one permutation, so
+the p-value never reports zero; its floor is 1 / (permutations + 1).
+
+A `declining` or `improving` verdict needs both pieces: the
+p-value under the level, and the robust slope pointing the same
+way as the linear contrast. Anything else is `no_clear_trend`,
+which is not a claim that quality is stable. It means this many
+runs, at this noise level, cannot separate drift from shuffling.
+`--fail-on-decline` makes CI exit 1 on a declining verdict.
+
+The largest single step is reported with its position, because a
+trend test cannot tell gradual drift from one step change halfway
+through the window. Both deserve attention and they have different
+fixes; the step size is the first clue which one happened. Tasks
+whose outcomes trend down across the window are named worst first,
+ranked by a per task trend score. No per task p-value is computed:
+testing every task would need the same family correction the
+slice comparison applies to tags.
+
+Guardrails on the input, because a trend over the wrong sequence
+is worse than none. Runs must share suite name, version, and task
+set (agent names may differ; successive versions are the usual
+input). When every report carries a timestamp, an out-of-order
+sequence is an error, not a silently reversed trend. And the run
+count must make a verdict arithmetically possible: with four runs
+the smallest two-sided permutation p-value is 0.083, so at a 95%
+level even a perfect monotone decline could never be called one,
+and `trend` refuses the input instead of returning a verdict that
+arithmetic decided before the data was looked at. The permutation
+count must likewise resolve p-values below the level. `--json` and
+`--markdown` give machine readable and pull-request forms, the
+markdown with a Wilson interval per run. In Python:
+`summarise_trend`, `trend_markdown`.
+
 ## pass@k and pass^k: capability is not reliability
 
 Repeated runs also answer the two questions a single pass rate
@@ -500,13 +563,16 @@ the table.
   pass@k and pass^k with the observed cost of all attempts.
 - `slices --baseline a.json --candidate b.json` compares runs tag by
   tag with Holm-adjusted verdicts and names masked regressions.
+- `trend --inputs a.json b.json c.json d.json e.json` tests the
+  ordering of a run sequence, oldest first, for slow drift no
+  pairwise gate can see.
   `passk --inputs a.json b.json c.json` computes the same summary
   from saved repeated runs.
 
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 42 seeded faults
+faults and check they are caught. `benchmark` runs 45 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -522,18 +588,20 @@ cost budget breach hidden as a contract violation, three clean runs
 presented as proven reliability, a flaky rate from three runs
 presented as pinned down, a slice regression masked by an improving
 headline, one noisy slice among many that must not be called a
-regression, a retagged task compared as if nothing changed, and a
-vacuous contract.
+regression, a retagged task compared as if nothing changed, a slow
+decline no single step gate catches, one bad final run that must
+not be called a declining trend, three runs presented as a trend,
+and a vacuous contract.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 42/42 caught
+seeded faults: 45/45 caught
 ```
 
-Current result: 42 of 42 caught. `benchmarks/seeded_faults.py` writes
+Current result: 45 of 45 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -566,6 +634,15 @@ in a grader, and the benchmark names it.
   tasks. Small slices will often read `inconclusive` even when every
   task flipped; that is the evidence at that size, and the fix is
   more tasks in the slice or a coarser tag, not a raw p-value.
+- A trend verdict is about the ordering of the runs given, at
+  equal spacing. Runs are treated as one step apart however far
+  apart in time they were, the slope is per run and not per week,
+  and nothing here forecasts past the last run. A step change
+  inside the window also reads as a trend; the largest single step
+  is reported so the two can be told apart by eye. Runs chosen
+  after seeing where quality dropped will look like a trend no
+  matter what test is applied, because the selection happened
+  outside the test.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -576,14 +653,14 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 259 tests in 8.3s
+Ran 282 tests in 3.7s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
-failures, slices, leaderboard, seeded faults,
+failures, slices, trend, leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

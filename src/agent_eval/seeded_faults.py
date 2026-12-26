@@ -20,6 +20,7 @@ from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
 from .slices import compare_slices
 from .stats import compare_statistically, summarise_repeated
+from .trend import summarise_trend
 
 
 def _task(grader: dict[str, Any], expected: Any = None) -> Task:
@@ -92,6 +93,18 @@ def _many_slices_pair():
             base.append((f"s{tag}t{i}", True, f"slice{tag}"))
             cand.append((f"s{tag}t{i}", True, f"slice{tag}"))
     return _tagged_report("base", base), _tagged_report("cand", cand)
+
+
+def _count_sequence(counts: list, tasks: int = 40) -> list:
+    """Runs where the first ``count`` tasks pass, in the order given."""
+    return [RunReport(
+        suite_name="fault-suite", suite_version="1",
+        agent_name=f"v{j + 1}",
+        outcomes=[TaskOutcome(
+            task_id=f"t{i}", passed=i < count,
+            score=1.0 if i < count else 0.0, weight=1.0,
+            grader="exact", reason="") for i in range(tasks)])
+        for j, count in enumerate(counts)]
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -302,6 +315,17 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              _tagged_report("base", [("t0", True, "payments")]),
              _tagged_report("cand", [("t0", True, "billing")]),
              resamples=500))),
+        ("slow decline no single step gate catches", "trend test",
+         lambda: summarise_trend(
+             _count_sequence([38, 36, 34, 32, 30, 28, 26, 24]),
+             permutations=1000, seed=3).verdict == "declining"),
+        ("one bad final run called a declining trend", "trend test",
+         lambda: summarise_trend(
+             _count_sequence([36] * 7 + [20]),
+             permutations=1000, seed=3).verdict == "no_clear_trend"),
+        ("three runs presented as a trend", "trend validation",
+         lambda: _raises_value_error(lambda: summarise_trend(
+             _count_sequence([38, 36, 34])))),
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),

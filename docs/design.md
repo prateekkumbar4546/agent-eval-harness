@@ -53,7 +53,7 @@ regression signal and is not one.
 
 ## Why a seeded-fault benchmark
 
-Graders are code, and code has bugs. The benchmark injects 42 known
+Graders are code, and code has bugs. The benchmark injects 45 known
 faults, one per failure mode the harness claims to catch, and fails if
 any slips through. It runs in CI next to the unit tests. When a new
 grader or invariant is added, it should arrive with a seeded fault
@@ -140,3 +140,33 @@ wants the stricter promise: no false regression verdicts across the
 tags, not a tolerated share of them. It also needs no independence
 assumption, and slices here are not independent, since a task with
 two tags sits in two slices.
+
+## Why a trend test over the run sequence
+
+Every other comparison here is pairwise, and pairwise comparisons
+have a blind spot shaped exactly like slow decay. A gate between
+consecutive runs sees one or two tasks flip, calls it noise, and is
+right about that step in isolation. Eight such steps are a third
+of the suite. The ordering of the whole sequence carries evidence
+no single step does, so the trend test uses the ordering: a
+permutation test on the linear contrast of pass counts, where the
+null is that run order means nothing and shuffling it should look
+the same.
+
+The effect size is a Theil-Sen slope rather than the linear slope
+the test ranks, because the two failure shapes need separating.
+Drift spread across the window moves the median pairwise slope.
+One collapsed run at the end does not, and calling that a trend
+would send people looking for a slow cause behind a sudden event.
+Requiring both, p under the level and the robust slope agreeing in
+sign, keeps the verdict for movement that is both unlikely to be
+shuffling and actually spread out. The largest single step is
+reported for the remaining ambiguity, a step change inside the
+window, which a trend test honestly cannot tell from drift.
+
+The run count floor is part of the same honesty. With four runs
+the smallest achievable two-sided permutation p-value is 0.083, so
+at a 5% level the verdict is decided before the data is read.
+Refusing the input, with the arithmetic in the error, beats a
+confident `no_clear_trend` that could not have come out any other
+way.

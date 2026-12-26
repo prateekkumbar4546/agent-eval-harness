@@ -45,15 +45,16 @@ from .stats import (
     wilson_interval,
 )
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
+from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
     "CategorySummary", "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "PriceTable",
     "RepeatedSummary", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
-    "StatisticalComparison", "TaskSampling", "TaskStability",
+    "StatisticalComparison", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
     "bad_agent", "check_invariant", "classify_failure", "compare_reports",
     "compare_slices", "compare_statistically", "empty_agent",
@@ -65,6 +66,7 @@ __all__ = [
     "report_markdown", "run_sampling", "run_seeded_faults", "run_suite",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
     "slices_markdown", "summarise_failures", "summarise_sampling",
+    "summarise_trend", "trend_markdown",
     "validate_suite",
     "wilson_interval", "__version__",
 ]

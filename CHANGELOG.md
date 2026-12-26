@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0 (2026-12-26)
+
+Run-over-run trend. Pairwise gates compare two runs, so quality
+leaking a little every release slips through: each step drops one
+or two tasks, every step reads as noise, and eight releases later
+a third of the suite is gone. The evidence is in the ordering of
+the whole sequence, so the sequence is what gets tested.
+
+- `trend` command and `summarise_trend`: saved runs oldest first,
+  Theil-Sen slope of the pass rate (median of every pairwise
+  slope, so one bad run cannot manufacture a trend), a seeded
+  permutation p-value on the linear trend contrast of the pass
+  counts, first-to-last change, the largest single step with its
+  position, and declining or improving tasks named worst first.
+  In the seeded example, eight runs losing two tasks each on a 40
+  task suite give a slope of -0.0500 per run and a permutation p
+  at the 0.0005 floor, verdict `declining`, while no single step
+  is larger than 0.050.
+- A verdict needs both pieces of evidence: p under the level and
+  the robust slope agreeing in sign with the linear contrast.
+  Seven flat runs and one collapsed final run have a Theil-Sen
+  slope of zero and stay `no_clear_trend`, because that is an
+  incident, not a drift. `--fail-on-decline` exits 1 on a
+  declining verdict; `--json` and `--markdown` forms included,
+  the markdown with a Wilson interval per run.
+- Input guardrails: same suite name, version, and task set across
+  runs; out-of-order timestamps are an error; and the run count
+  must make a verdict arithmetically possible at the chosen level.
+  Four runs floor at a two-sided p of 0.083, so at 95% confidence
+  `trend` refuses them rather than returning a verdict arithmetic
+  decided in advance. The permutation count must resolve p-values
+  below the level, and the p-value never reports zero.
+- Seeded-fault benchmark grows to 45 faults: a slow decline no
+  single step gate catches, one bad final run called a trend, and
+  three runs presented as a trend must all be caught. 45 of 45
+  caught.
+- 282 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.6.0 (2026-12-25)
 
 Slice comparison by tag. An overall pass rate averages every task

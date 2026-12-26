@@ -1,6 +1,6 @@
 {
-  "total": 42,
-  "caught": 42,
+  "total": 45,
+  "caught": 45,
   "missed": [],
   "results": [
     {
@@ -246,6 +246,24 @@
     {
       "fault": "retagged task compared as if nothing changed",
       "mechanism": "slice comparison",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "slow decline no single step gate catches",
+      "mechanism": "trend test",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one bad final run called a declining trend",
+      "mechanism": "trend test",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three runs presented as a trend",
+      "mechanism": "trend validation",
       "caught": true,
       "error": null
     },
