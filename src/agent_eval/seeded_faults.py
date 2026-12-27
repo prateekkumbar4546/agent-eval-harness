@@ -12,6 +12,7 @@ import json
 from typing import Any, Callable
 
 from .cache_audit import RequestCacheRecord, compare_cache_runs
+from .context_audit import ContextProbe, audit_context_claim
 from .contracts import Contract
 from .failures import classify_failure, summarise_failures
 from .graders import grade
@@ -138,6 +139,17 @@ def _cache_records(prefix, count, cached, latency):
         request_id=f"{prefix}{i}", prompt_tokens=1000,
         cached_tokens=cached, latency_ms=latency)
         for i in range(count)]
+
+
+def _context_grid(length_passes, per=25):
+    probes = []
+    for tokens, passes in length_passes:
+        for bucket in range(5):
+            for i in range(per):
+                probes.append(ContextProbe(
+                    f"{tokens}-{bucket}-{i}", tokens,
+                    (bucket + 0.5) / 5, i < passes[bucket]))
+    return probes
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -543,6 +555,37 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              "base", _cache_records("b", 10, 500, 800.0),
              "cand", _cache_records("c", 10, 520, 600.0),
          ).verdict == "comparable"),
+        ("advertised window with a collapsed middle",
+         "effective context audit depth floor",
+         lambda: (lambda a: a.verdict == "overstated"
+                  and a.effective_context_tokens == 64000)(
+             audit_context_claim(
+                 "cand",
+                 _context_grid([(64000, [25, 24, 24, 24, 25]),
+                                (128000, [24, 20, 11, 19, 24])]),
+                 128000))),
+        ("context claim past the longest tested length",
+         "effective context audit extrapolation guard",
+         lambda: audit_context_claim(
+             "cand",
+             _context_grid([(64000, [25, 24, 24, 24, 25])]),
+             128000).verdict == "unknown"),
+        ("thin perfect middle cell presented as proof",
+         "effective context audit cell minimum",
+         lambda: audit_context_claim(
+             "cand",
+             [p for p in _context_grid([(64000, [25, 24, 24, 24, 25])])
+              if not 0.4 <= p.depth < 0.6]
+             + [ContextProbe(f"t{i}", 64000, 0.5, True)
+                for i in range(3)],
+             64000).verdict == "unknown"),
+        ("genuine hold at the claimed window flagged",
+         "effective context audit false positive guard",
+         lambda: audit_context_claim(
+             "cand",
+             _context_grid([(8000, [25, 24, 24, 24, 25]),
+                            (64000, [25, 24, 24, 24, 25])]),
+             64000).verdict == "supported"),
     ]
 
 

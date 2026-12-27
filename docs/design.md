@@ -328,3 +328,27 @@ of using it. And when cache telemetry is missing, the verdict is
 unknown rather than comparable, for the same reason unmeasured
 contamination fails the training contract: the unmeasured case
 is where the failure hides.
+
+## Why the context audit judges the worst bucket, not the average
+
+An advertised context window is a capacity statement. The usable
+window is a retrieval statement, and retrieval quality depends on
+where in the prompt the evidence sits, so the two numbers differ
+in a direction a single pass rate cannot show. Averaging over
+depth lets a probe suite choose its own verdict by allocation:
+place most needles near the edges, where models are strong, and
+the headline clears any floor while the middle fails. Judging the
+worst depth bucket by its interval lower bound removes the
+allocation lever, because extra edge probes cannot raise a middle
+cell.
+
+The prefix rule for the effective length is the same refusal in
+the length direction. Holding at 128k after failing at 64k does
+not make 128k the usable window for traffic that sends 64k
+prompts, and it usually means the grid, not the model, changed
+between lengths. Reporting the grid as non-monotonic keeps that
+visible instead of letting the longest green cell set the claim.
+And a claim past the longest tested length reads unknown for the
+reason unmeasured contamination fails elsewhere in this harness:
+the untested region is exactly where the failure the audit exists
+to catch would live.

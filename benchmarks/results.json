@@ -1,6 +1,6 @@
 {
-  "total": 70,
-  "caught": 70,
+  "total": 74,
+  "caught": 74,
   "missed": [],
   "results": [
     {
@@ -420,6 +420,30 @@
     {
       "fault": "genuine latency win at matched hit rates flagged",
       "mechanism": "prefix cache audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "advertised window with a collapsed middle",
+      "mechanism": "effective context audit depth floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "context claim past the longest tested length",
+      "mechanism": "effective context audit extrapolation guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "thin perfect middle cell presented as proof",
+      "mechanism": "effective context audit cell minimum",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "genuine hold at the claimed window flagged",
+      "mechanism": "effective context audit false positive guard",
       "caught": true,
       "error": null
     }

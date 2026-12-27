@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.16.0 (2026-12-27)
+
+Effective context audit. An advertised context window states what
+fits, not what the model can use: retrieval probes show evidence
+near the start or end of a long prompt found and evidence in the
+middle missed, and one pass rate at the advertised length averages
+that shape away. An edge-heavy probe suite hides it entirely,
+since hundreds of passing edge probes headline near 90 percent
+over a collapsing middle. The audit stratifies by evidence depth
+before it believes a window.
+
+- `ContextProbe` per measurement: prompt tokens, evidence depth
+  as a fraction of the prompt, pass or fail. `summarise_context_probes`
+  buckets probes by context length and depth bucket (five equal
+  width buckets by default) and reports every cell with a Wilson
+  interval. A length holds only when the lower bound of every
+  bucket clears the pass rate floor (0.80 by default), fails when
+  a bucket upper bound is already below the floor, and reads
+  unknown when a bucket is missing, under the probe minimum, or
+  straddling the floor. A definitive failure stands even beside a
+  missing bucket; a thin perfect middle cell proves nothing.
+- The effective context length is the largest tested length such
+  that every tested length up to it holds. A longer length holding
+  after a shorter one failed is reported as non-monotonic rather
+  than averaged into a claim. The summary also reports the middle
+  penalty, edge pass rate minus interior pass rate averaged over
+  lengths where every bucket was judged.
+- `audit_context_claim` returns supported, overstated, or unknown
+  for an advertised window. A claim past the longest tested length
+  is unknown however clean the shorter lengths look, because
+  extrapolation is refused. `probes_needed_for_floor` states the
+  planning floor: at 0.80 and 95 percent confidence a perfect cell
+  needs 16 probes, so five buckets at one length need at least 80
+  probes before holds is reachable. `context_audit_markdown`
+  renders the grid, and `examples/context_audit.py` works a 128k
+  claim whose middle bucket falls to 11 of 25 (effective length
+  64k) next to a 128k claim tested only to 64k. Numbers there are
+  constructed; nothing ran a model. Correlated probes from one
+  reused document make the intervals read narrower than the
+  evidence deserves, and the module says so.
+- Seeded-fault benchmark grows to 74 faults: an advertised window
+  with a collapsed middle, a claim past the longest tested length,
+  a thin perfect middle cell presented as proof, and a genuine
+  hold at the claimed window flagged. 74 of 74 caught.
+- 541 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.15.0 (2026-12-27)
 
 Prefix cache audit. Inference servers reuse the key-value cache

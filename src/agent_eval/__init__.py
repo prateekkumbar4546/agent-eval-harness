@@ -17,6 +17,18 @@ from .cache_audit import (
     summarise_cache_run,
 )
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
+from .context_audit import (
+    ContextAuditSummary,
+    ContextAuditThresholds,
+    ContextCell,
+    ContextClaimAudit,
+    ContextLengthSummary,
+    ContextProbe,
+    audit_context_claim,
+    context_audit_markdown,
+    probes_needed_for_floor,
+    summarise_context_probes,
+)
 from .contracts import Contract, check_invariant
 from .demo import load_bundled_suite, run_demo
 from .failures import (
@@ -98,12 +110,14 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
     "CacheAuditThresholds", "CacheComparison", "CacheRunSummary",
     "CalibrationBin", "CategorySummary", "ClassMetrics",
+    "ContextAuditSummary", "ContextAuditThresholds", "ContextCell",
+    "ContextClaimAudit", "ContextLengthSummary", "ContextProbe",
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
@@ -119,7 +133,9 @@ __all__ = [
     "expensive_agent", "expected_calibration_error",
     "extract_number", "failures_markdown", "fleiss_kappa", "good_agent",
     "HygieneFinding", "HygieneReport",
-    "audit_suite", "grade", "holm_adjust", "hygiene_markdown",
+    "audit_context_claim", "audit_suite", "context_audit_markdown",
+    "grade", "holm_adjust", "hygiene_markdown", "probes_needed_for_floor",
+    "summarise_context_probes",
     "judge_markdown",
     "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pareto_markdown", "pass_at_k",
     "pass_pow_k", "percentile", "plan_sprt",

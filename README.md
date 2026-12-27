@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 70/70
+seeded faults caught: 74/74
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -1139,10 +1139,76 @@ running slower inside both strata, plus a matched-cache win the
 audit lets through. Inputs are caller measurements; nothing here
 runs a model or infers cache state from latency.
 
+## Effective context audit: the advertised window is not the usable one
+
+A model card states a context window. That number says what fits,
+not what the model can use. Retrieval probes that place the needed
+evidence at different depths inside the prompt show the same shape
+again and again: evidence near the start or the end is found,
+evidence in the middle is missed, and the miss rate grows with
+prompt length. One pass rate at the advertised length averages
+that shape away, and an edge-heavy probe suite hides it entirely:
+300 passing edge probes and a collapsing middle still headline
+near 90 percent. `audit_context_claim` stratifies by depth before
+it believes a window.
+
+Each probe is a `ContextProbe`: prompt length in tokens, evidence
+depth as a fraction of the prompt (0 at the start, 1 at the end),
+and whether the answer was right. Probes are caller measurements
+from whatever retrieval suite the caller ran; nothing here runs a
+model or places a needle. `summarise_context_probes` buckets them
+by length and depth bucket (five by default) and reports every
+cell with a Wilson interval.
+
+```python
+from agent_eval import ContextProbe, audit_context_claim
+
+audit = audit_context_claim("candidate", probes, claimed_tokens=128000)
+print(audit.verdict, audit.effective_context_tokens)
+for reason in audit.reasons:
+    print("-", reason)
+```
+
+A length **holds** only when the lower bound of every depth bucket
+clears the pass rate floor (0.80 by default). It **fails** when
+some bucket upper bound is already below the floor, which is
+definitive even if another bucket was never probed. Anything else
+is **unknown**: a bucket under the probe minimum, a bucket nobody
+probed, or an interval straddling the floor. A thin middle cell
+that happened to pass is not evidence the middle works. The
+effective context length is the largest tested length such that
+every tested length up to it holds; a longer length holding after
+a shorter one failed is reported as non-monotonic, not averaged
+into a claim, because traffic at the shorter length still has to
+work.
+
+The claim verdict follows: **supported** when a tested length at
+or past the claim holds and nothing up to it failed or went
+unjudged, **overstated** when a tested length at or below the
+claim fails, and **unknown** when the claim runs past the longest
+tested length, since shorter lengths holding does not establish a
+longer window, or when the deciding cells are too thin to judge.
+The summary also reports the middle penalty, edge pass rate minus
+interior pass rate averaged over lengths where every bucket was
+judged, so the position effect is a number next to the verdict
+rather than a vibe. `context_audit_markdown` renders the grid
+for a pull request, and `examples/context_audit.py` works a
+candidate advertised at 128k whose middle bucket falls to 11 of
+25 at that length (effective length 64k, verdict overstated) next
+to a candidate tested only to 64k claiming 128k (verdict unknown).
+Numbers there are constructed; nothing ran a model.
+
+Sample size is part of the audit. At a 0.80 floor and 95 percent
+confidence, even a perfect cell needs 16 probes before its Wilson
+lower bound clears the floor, so a five bucket grid at one length
+needs at least 80 probes before holds is reachable at all.
+`probes_needed_for_floor` states that number before the inference
+budget is spent, not after.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 70 seeded faults
+faults and check they are caught. `benchmark` runs 74 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1176,18 +1242,21 @@ straight fixes called a proven improvement, concordant tasks
 counted as sequential evidence, a decided comparison run to
 the end of the suite, a contaminated checkpoint selected on its
 headline, forgetting masked by a primary score gain, reward
-climbing while held-out quality falls, and a data mixture drifted
-from the designed run.
+climbing while held-out quality falls, a data mixture drifted
+from the designed run, an advertised context window with a
+collapsed middle, a context claim past the longest tested length,
+a thin perfect middle cell presented as proof, and a genuine hold
+at the claimed window flagged.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 70/70 caught
+seeded faults: 74/74 caught
 ```
 
-Current result: 70 of 70 caught. `benchmarks/seeded_faults.py` writes
+Current result: 74 of 74 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1265,6 +1334,15 @@ in a grader, and the benchmark names it.
   half-cached prompts with fully cached ones. It flags when cache
   state can explain a headline; it does not estimate what the
   latency would have been with matched cache state.
+- The effective context audit treats probes inside a cell as
+  independent draws and depth buckets as equal width in prompt
+  fraction. A suite that reuses one document with the needle moved
+  has correlated cells, so its intervals read narrower than the
+  evidence deserves, and a bucket boundary is a reporting choice,
+  not a physical one. Pass and fail is all that is recorded, so
+  partial credit retrieval is invisible, and holding at the
+  lengths tested says nothing about lengths between or past them
+  beyond the prefix rule the effective length already states.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1272,7 +1350,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 511 tests
+Ran 541 tests
 
 OK
 ```
@@ -1281,7 +1359,8 @@ Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
 repeatability, Pareto frontier, sequential testing, training
-run contracts, prefix cache audit, leaderboard, seeded faults,
+run contracts, prefix cache audit, effective context audit,
+leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
