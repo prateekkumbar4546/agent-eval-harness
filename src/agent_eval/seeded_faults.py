@@ -25,6 +25,7 @@ from .sampling import pass_at_k, pass_pow_k, summarise_sampling
 from .sequential import PairedSPRT, sprt_paired
 from .slices import compare_slices
 from .stats import compare_statistically, summarise_repeated
+from .training import CheckpointEval, evaluate_training_run
 from .trend import summarise_trend
 
 
@@ -110,6 +111,25 @@ def _count_sequence(counts: list, tasks: int = 40) -> list:
             score=1.0 if i < count else 0.0, weight=1.0,
             grader="exact", reason="") for i in range(tasks)])
         for j, count in enumerate(counts)]
+
+
+def _training_summary(checkpoints):
+    return evaluate_training_run(
+        checkpoints,
+        target_mixture={"web": 0.6, "code": 0.25, "math": 0.15},
+        baseline_scores={"primary": 0.50, "reasoning": 0.70},
+    )
+
+
+def _ckpt(checkpoint_id, step, primary, **kwargs):
+    scores = {"primary": primary,
+              "reasoning": kwargs.pop("reasoning", 0.69)}
+    return CheckpointEval(
+        checkpoint_id=checkpoint_id, step=step,
+        stage=kwargs.pop("stage", "finetune"), scores=scores,
+        mixture=kwargs.pop("mixture",
+                           {"web": 0.6, "code": 0.25, "math": 0.15}),
+        contamination=kwargs.pop("contamination", 0.002), **kwargs)
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -462,6 +482,31 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
                   and r.tasks_saved == 89)(
              sprt_paired(_pattern_report("base", "F" * 11 + "P" * 89),
                          _pattern_report("cand", "P" * 100)))),
+        ("contaminated checkpoint selected on its headline",
+         "training contract contamination",
+         lambda: _training_summary([
+             _ckpt("clean", 1000, 0.60),
+             _ckpt("dirty", 2000, 0.90, contamination=0.20),
+         ]).selected == "clean"),
+        ("forgetting masked by a primary score gain",
+         "training contract forgetting floor",
+         lambda: _training_summary([
+             _ckpt("narrow", 1000, 0.85, reasoning=0.55),
+         ]).verdict == "hold"),
+        ("reward climbing while held-out quality falls",
+         "training contract reward divergence",
+         lambda: _training_summary([
+             _ckpt("anchor", 1000, 0.62, stage="posttrain",
+                   reward=0.50, heldout=0.50, kl_from_reference=0.05),
+             _ckpt("hacked", 2000, 0.75, stage="posttrain",
+                   reward=0.90, heldout=0.45, kl_from_reference=0.20),
+         ]).selected == "anchor"),
+        ("data mixture drifted from the designed run",
+         "training contract mixture drift",
+         lambda: _training_summary([
+             _ckpt("drifted", 1000, 0.80,
+                   mixture={"web": 0.95, "code": 0.03, "math": 0.02}),
+         ]).verdict == "hold"),
     ]
 
 

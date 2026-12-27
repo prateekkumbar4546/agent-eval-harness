@@ -1,6 +1,6 @@
 {
-  "total": 62,
-  "caught": 62,
+  "total": 66,
+  "caught": 66,
   "missed": [],
   "results": [
     {
@@ -372,6 +372,30 @@
     {
       "fault": "decided comparison run to the end of the suite",
       "mechanism": "sequential early stopping",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "contaminated checkpoint selected on its headline",
+      "mechanism": "training contract contamination",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "forgetting masked by a primary score gain",
+      "mechanism": "training contract forgetting floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "reward climbing while held-out quality falls",
+      "mechanism": "training contract reward divergence",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "data mixture drifted from the designed run",
+      "mechanism": "training contract mixture drift",
       "caught": true,
       "error": null
     }

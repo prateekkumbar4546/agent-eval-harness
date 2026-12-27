@@ -29,3 +29,5 @@ jobs:
         run: PYTHONPATH=src python -m agent_eval benchmark
       - name: Demo
         run: PYTHONPATH=src python examples/demo.py
+      - name: Training contract example
+        run: PYTHONPATH=src python examples/training.py

@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 62/62
+seeded faults caught: 66/66
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -1006,10 +1006,73 @@ detection is token-set similarity, not meaning, so paraphrases with
 different vocabulary slip past; the threshold is a flag
 (`--near-threshold`), and `--strict` exits 1 on warnings too.
 
+## Training run contracts: which checkpoint may ship
+
+A training run produces a row of checkpoints and one headline
+number each. Picking the best headline is how four known failures
+ship. The data mixture drifted from the designed run. Eval data
+leaked into training data and the headline rose for the wrong
+reason. Fine-tuning improved the target task and quietly damaged
+capabilities the base model had. Post-training reward climbed
+while held-out quality stalled, because the policy found what the
+reward model rewards. `evaluate_training_run` states those checks
+as a contract over caller measurements, per checkpoint across
+pre-training, fine-tuning, and post-training stages, and selects
+the best eligible checkpoint by primary score. Eligible means
+every check passed; a higher headline does not rescue a failed
+check, and the report names why each higher-scoring or later
+checkpoint was passed over.
+
+```python
+from agent_eval import CheckpointEval, evaluate_training_run
+
+summary = evaluate_training_run(
+    checkpoints,
+    target_mixture={"web": 0.6, "code": 0.25, "math": 0.15},
+    baseline_scores={"primary": 0.50, "reasoning": 0.70,
+                     "coding": 0.65},
+)
+print(summary.verdict, summary.selected)
+for reason in summary.reasons:
+    print("-", reason)
+```
+
+The checks, with defaults meant as starting points to set from
+the run's own risk tolerance before seeing which checkpoint wins:
+
+- **Mixture drift.** Total variation distance between designed
+  and actual source shares (`mixture_drift`), failing above 0.05.
+  A source that appears or vanishes counts in full.
+- **Contamination.** Measured eval overlap in training data,
+  failing above 0.01. Unmeasured overlap fails as unknown, not
+  zero, unless the contract explicitly relaxes that.
+- **Forgetting.** Every baseline capability except the primary
+  must stay within 0.03 of its baseline score. An unscored
+  capability fails as unknown. Without baseline scores the check
+  cannot run and the summary warns instead of staying silent.
+- **Reward divergence.** Since the first checkpoint reporting
+  both, reward may not outrun held-out quality by more than 0.10.
+  Reporting one without the other fails.
+- **KL from reference.** Post-training checkpoints must report KL
+  divergence from the reference policy, failing above 0.5 nats by
+  default.
+
+Selection ties go to the earlier checkpoint: the same primary
+score for less training and less drift. When nothing is eligible
+the verdict is `hold` with every failure listed, never a quiet
+pick of the least bad. `training_markdown` renders the table for
+a pull request, and `examples/training.py` works five constructed
+checkpoints where the highest primary score is reward hacking and
+the last checkpoint forgot reasoning, so an earlier checkpoint
+ships. Inputs are caller measurements on a common 0 to 1 scale.
+Nothing here trains a model, reads a corpus, or measures overlap;
+a contamination number nobody measured stays unknown, which is
+the point of failing on it.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 62 seeded faults
+faults and check they are caught. `benchmark` runs 66 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1040,18 +1103,21 @@ runs presented as proven repeatability, the same answers at a
 hundred times the cost called a frontier run, a cheaper weaker run
 called dominated, identical twins with one called dominated, ten
 straight fixes called a proven improvement, concordant tasks
-counted as sequential evidence, and a decided comparison run to
-the end of the suite.
+counted as sequential evidence, a decided comparison run to
+the end of the suite, a contaminated checkpoint selected on its
+headline, forgetting masked by a primary score gain, reward
+climbing while held-out quality falls, and a data mixture drifted
+from the designed run.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 62/62 caught
+seeded faults: 66/66 caught
 ```
 
-Current result: 62 of 62 caught. `benchmarks/seeded_faults.py` writes
+Current result: 66 of 66 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1129,7 +1195,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 452 tests in 5.5s
+Ran 480 tests
 
 OK
 ```
@@ -1137,8 +1203,8 @@ OK
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
-repeatability, Pareto frontier, sequential testing,
-leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
+repeatability, Pareto frontier, sequential testing, training
+run contracts, leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
 

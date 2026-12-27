@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.14.0 (2026-12-27)
+
+Training run contracts. Checkpoint selection by best headline
+score ships four known failures: data mixture drift from the
+designed run, eval contamination inflating the headline,
+catastrophic forgetting hidden behind a primary gain, and reward
+hacking where reward climbs while held-out quality stalls. The
+contract makes each one a named, thresholded check and selects
+only among checkpoints that pass all of them.
+
+- `evaluate_training_run` over `CheckpointEval` measurements
+  across pretrain, finetune, and posttrain stages, with a
+  `TrainingContract` of thresholds stated before selection:
+  mixture drift as total variation distance from the target
+  mixture (`mixture_drift`, default fail above 0.05),
+  contamination overlap (above 0.01), per-capability forgetting
+  against baseline scores (drop above 0.03 on any tracked
+  capability), reward divergence since the first checkpoint
+  reporting both reward and held-out scores (reward outrunning
+  held-out by above 0.10), and KL from the reference policy for
+  post-training checkpoints (above 0.5 nats).
+- Unknown is not zero. Unmeasured contamination, an unreported
+  mixture, an unscored baseline capability, reward without
+  held-out, and missing post-training KL all fail their check.
+  A missing target mixture or baseline disables that check with
+  a warning in the summary, never silently.
+- Selection is best primary score among eligible checkpoints,
+  ties to the earlier checkpoint. Higher-scoring and later
+  ineligible checkpoints are named with their failures in the
+  reasons, so the audit trail says why they were passed over.
+  No eligible checkpoint is a `hold` verdict listing every
+  failure. `training_markdown` renders the table, and
+  `examples/training.py` works five constructed checkpoints where
+  the top headline is reward hacking and the last checkpoint
+  forgot a capability.
+- Inputs are caller measurements on a common 0 to 1 scale.
+  Nothing trains a model, reads a corpus, or measures overlap.
+- Seeded-fault benchmark grows to 66 faults: a contaminated
+  checkpoint selected on its headline, forgetting masked by a
+  primary gain, reward climbing while held-out falls, and a
+  drifted mixture must all be caught. 66 of 66 caught.
+- 480 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.13.0 (2026-12-27)
 
 Sequential testing. Fixed-sample statistics assume the sample size

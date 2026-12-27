@@ -78,9 +78,18 @@ from .stats import (
     wilson_interval,
 )
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
+from .training import (
+    CheckpointEval,
+    CheckpointVerdict,
+    TrainingContract,
+    TrainingRunSummary,
+    evaluate_training_run,
+    mixture_drift,
+    training_markdown,
+)
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -92,10 +101,10 @@ __all__ = [
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
     "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
-    "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
+    "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
     "bad_agent", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
-    "compare_reports",
+    "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",
     "compare_slices", "compare_statistically", "empty_agent",
     "expensive_agent", "expected_calibration_error",
     "extract_number", "failures_markdown", "fleiss_kappa", "good_agent",
