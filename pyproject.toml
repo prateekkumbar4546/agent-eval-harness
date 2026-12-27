@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-eval-harness"
-version = "0.17.0"
-description = "Eval harness for agents: task suites, graders, contract invariants, cost and latency accounting, regression gates, statistical comparison, pass@k and pass^k sampling, failure taxonomy, per-tag slice comparison with Holm correction, run-over-run trend detection, judge calibration against gold labels, repeatability analysis, quality cost latency Pareto frontier, sequential probability ratio test for early stopping, training run contracts for checkpoint selection, prefix cache audit for latency and cost comparisons, effective context audit for advertised context windows, batch invariance audit for batched inference, bundled demo suite"
+version = "0.18.0"
+description = "Eval harness for agents: task suites, graders, contract invariants, cost and latency accounting, regression gates, statistical comparison, pass@k and pass^k sampling, failure taxonomy, per-tag slice comparison with Holm correction, run-over-run trend detection, judge calibration against gold labels, repeatability analysis, quality cost latency Pareto frontier, sequential probability ratio test for early stopping, training run contracts for checkpoint selection, prefix cache audit for latency and cost comparisons, effective context audit for advertised context windows, batch invariance audit for batched inference, pairwise judge position and verbosity bias audit, bundled demo suite"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-keywords = ["agents", "evaluation", "evals", "llm", "genai", "regression-testing", "contracts", "repeatability", "flakiness", "pareto-frontier", "cost-latency", "sequential-testing", "sprt", "early-stopping", "training", "checkpoint-selection", "contamination", "forgetting", "prefix-cache", "kv-cache", "cache-audit", "ttft", "batch-invariance", "inference", "determinism"]
+keywords = ["agents", "evaluation", "evals", "llm", "genai", "regression-testing", "contracts", "repeatability", "flakiness", "pareto-frontier", "cost-latency", "sequential-testing", "sprt", "early-stopping", "training", "checkpoint-selection", "contamination", "forgetting", "prefix-cache", "kv-cache", "cache-audit", "ttft", "batch-invariance", "inference", "determinism", "judge-bias", "position-bias", "verbosity-bias", "pairwise"]
 
 [project.scripts]
 agent-eval = "agent_eval.cli:main"

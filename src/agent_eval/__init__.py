@@ -54,6 +54,14 @@ from .failures import (
 )
 from .graders import GRADERS, extract_number, grade
 from .hygiene import HygieneFinding, HygieneReport, audit_suite, hygiene_markdown
+from .judge_bias import (
+    JudgeBiasSummary,
+    JudgeBiasThresholds,
+    PairwiseJudgement,
+    audit_judge_bias,
+    judge_bias_markdown,
+    pairs_needed_for_bias_tolerance,
+)
 from .judge import (
     CalibrationBin,
     ClassMetrics,
@@ -121,7 +129,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.17.0"
+__version__ = "0.18.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -132,14 +140,15 @@ __all__ = [
     "ContextAuditSummary", "ContextAuditThresholds", "ContextCell",
     "ContextClaimAudit", "ContextLengthSummary", "ContextProbe",
     "FailureClassification", "FailureSummary",
-    "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
+    "GateConfig", "GateResult", "GradeResult", "JudgeBiasSummary",
+    "JudgeBiasThresholds", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
-    "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
+    "PairwiseJudgement", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "audit_batch_claim", "bad_agent", "batch_invariance_markdown",
+    "audit_batch_claim", "audit_judge_bias", "bad_agent", "batch_invariance_markdown",
     "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
     "compare_cache_runs", "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",
@@ -150,7 +159,8 @@ __all__ = [
     "audit_context_claim", "audit_suite", "context_audit_markdown",
     "grade", "holm_adjust", "hygiene_markdown", "probes_needed_for_floor",
     "summarise_context_probes",
-    "judge_markdown", "pairs_needed_for_tolerance",
+    "judge_bias_markdown", "judge_markdown", "pairs_needed_for_bias_tolerance",
+    "pairs_needed_for_tolerance",
     "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pareto_markdown", "pass_at_k",
     "pass_pow_k", "percentile", "plan_sprt",
     "read_traces",

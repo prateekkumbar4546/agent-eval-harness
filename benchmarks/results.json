@@ -1,6 +1,6 @@
 {
-  "total": 79,
-  "caught": 79,
+  "total": 84,
+  "caught": 84,
   "missed": [],
   "results": [
     {
@@ -474,6 +474,36 @@
     {
       "fault": "genuine invariance at the claimed batch size flagged",
       "mechanism": "batch invariance false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "pairwise judge picking the first-shown answer",
+      "mechanism": "judge bias swap flip rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "steady judge whose gold errors favour the longer answer",
+      "mechanism": "judge bias verbosity error share",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "thirty clean pairs presented as a proven unbiased judge",
+      "mechanism": "judge bias interval upper bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "longer answers winning called verbosity bias without gold",
+      "mechanism": "judge bias unattributed guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "steady judge with symmetric errors flagged as biased",
+      "mechanism": "judge bias false positive guard",
       "caught": true,
       "error": null
     }

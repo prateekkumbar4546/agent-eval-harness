@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.18.0 (2026-12-27)
+
+Pairwise judge bias audit. Calibration measures agreement with
+gold, but a pairwise judge can agree on average while measuring
+the presentation: picking the first-shown answer, or the longer
+one. The audit double-judges each pair in both orders and judges
+position on the swap flip rate and verbosity on the direction of
+gold errors, because longer answers may genuinely be better and a
+raw longer-wins rate proves nothing.
+
+- `PairwiseJudgement` per pair: winners in both orders in identity
+  terms, both answer lengths, optional gold winner.
+  `audit_judge_bias` reports flips split into decisive reversals
+  and tie shifts with a Wilson interval, slot-following direction
+  with an exact binomial p-value, first-shown pick rate, and the
+  longer-wins rate on length-skewed consensus pairs. Biased when
+  the flip interval lower bound exceeds the tolerance (0.05 by
+  default) or the verbosity error share toward the longer answer
+  clears one half on its lower bound with at least 10 errors.
+  Clean only when the flip upper bound clears the tolerance and,
+  where gold exists, the error share upper bound clears its
+  ceiling (0.65); without gold the scope reads position only and
+  longer-wins stays unattributed. Anything thinner reads unknown.
+  Position-unstable pairs are excluded from the verbosity count so
+  the two biases do not leak into each other.
+  `pairs_needed_for_bias_tolerance` states the planning floor (73
+  pairs to rule out a 0.05 flip rate with zero flips), and
+  `judge_bias_markdown` renders the audit.
+- Seeded-fault benchmark grows to 84 faults: first-slot picker,
+  one-way verbosity errors, thirty clean pairs as proof,
+  longer-wins without gold, and a symmetric-error false positive
+  guard. 84 of 84 caught.
+- `examples/judge_bias.py` works three constructed judges over 200
+  pairs. Numbers are constructed; nothing ran a judge.
+
 ## 0.17.0 (2026-12-27)
 
 Batch invariance audit. An eval usually runs one request at a time

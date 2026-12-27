@@ -19,6 +19,7 @@ from .failures import classify_failure, summarise_failures
 from .graders import grade
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
+from .judge_bias import PairwiseJudgement, audit_judge_bias
 from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
 from .regression import GateConfig, compare_reports
@@ -168,6 +169,22 @@ def _batch_probes(tasks=240, flip_down=0, rewrite=0, temperature=0.0):
                 f"t{i}", size, passed, output_hash=digest,
                 temperature=temperature))
     return probes
+
+
+def _judge_pairs(steady=0, slot_flips=0, verbose_errors=0, even_errors=0):
+    rows = []
+    for i in range(steady):
+        rows.append(PairwiseJudgement(f"s{i}", "a", "a", 120, 110,
+                                      gold_winner="a"))
+    for i in range(slot_flips):
+        rows.append(PairwiseJudgement(f"f{i}", "a", "b", 120, 110))
+    for i in range(verbose_errors):
+        rows.append(PairwiseJudgement(f"v{i}", "a", "a", 320, 110,
+                                      gold_winner="b"))
+    for i in range(even_errors):
+        rows.append(PairwiseJudgement(f"e{i}", "b", "b", 320, 110,
+                                      gold_winner="a"))
+    return rows
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -627,6 +644,31 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          "batch invariance false positive guard",
          lambda: audit_batch_claim(
              "cand", _batch_probes(), 32).verdict == "supported"),
+        ("pairwise judge picking the first-shown answer",
+         "judge bias swap flip rate",
+         lambda: audit_judge_bias(
+             "j", _judge_pairs(steady=160, slot_flips=40)).verdict
+         == "biased"),
+        ("steady judge whose gold errors favour the longer answer",
+         "judge bias verbosity error share",
+         lambda: audit_judge_bias(
+             "j", _judge_pairs(steady=155, verbose_errors=40,
+                               even_errors=5)).verdict == "biased"),
+        ("thirty clean pairs presented as a proven unbiased judge",
+         "judge bias interval upper bound",
+         lambda: audit_judge_bias(
+             "j", _judge_pairs(steady=30)).verdict == "unknown"),
+        ("longer answers winning called verbosity bias without gold",
+         "judge bias unattributed guard",
+         lambda: audit_judge_bias(
+             "j", [PairwiseJudgement(f"p{i}", "a", "a", 320, 110)
+                   for i in range(120)]).verdict == "no_bias_detected"),
+        ("steady judge with symmetric errors flagged as biased",
+         "judge bias false positive guard",
+         lambda: audit_judge_bias(
+             "j", _judge_pairs(steady=140, verbose_errors=30,
+                               even_errors=30)).verdict
+         == "no_bias_detected"),
     ]
 
 

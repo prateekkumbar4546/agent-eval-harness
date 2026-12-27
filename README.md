@@ -1274,10 +1274,58 @@ clean it looks, and zero flips in 30 pairs still allows a flip rate
 near 0.11. `pairs_needed_for_tolerance` states the number before
 the inference budget is spent.
 
+## Judge bias audit: the winner should not follow the slot
+
+Judge calibration measures agreement with gold. A pairwise judge can
+agree with gold on average and still measure the presentation
+instead of the answers: pick whichever answer is shown first, or
+whichever is longer. Both failure modes are well documented in
+pairwise evaluation, and a headline accuracy number sees neither,
+because the ranking a single-order harness produces inherits
+whatever order it happened to present.
+
+`audit_judge_bias` takes pairs judged twice, once with A first and
+once with B first, winners recorded in identity terms, plus each
+answer length and the gold winner where available. Position is the
+swap flip rate with a Wilson interval: biased when the lower bound
+exceeds the tolerance (0.05 by default), clean only when the upper
+bound clears it, unknown in between, so thirty clean pairs prove
+nothing. Flips split by direction, first-slot followers against
+second-slot followers with an exact binomial p-value, and tie
+transitions count separately from decisive reversals. Verbosity is
+judged on errors, not on the longer-wins rate, because longer
+answers may genuinely be better: on length-skewed pairs (ratio 1.25
+by default) where the judge gave a consensus verdict, gold errors
+toward the longer answer are weighed against errors toward the
+shorter. A share whose lower bound clears one half reads biased;
+without gold the longer-wins rate is reported as unattributed and
+the verdict scope says position only.
+
+```python
+from agent_eval import PairwiseJudgement, audit_judge_bias
+
+summary = audit_judge_bias("candidate-judge", judgements)
+print(summary.verdict, summary.scope, summary.flip_rate)
+for reason in summary.reasons:
+    print("-", reason)
+```
+
+`examples/judge_bias.py` works three constructed judges over 200
+pairs: one flips 40 of 200 under swap, all following the first slot
+(biased, flip rate 0.200, interval [0.150, 0.261]); one never flips
+but 40 of its 45 gold errors on length-skewed pairs favour the
+longer answer (biased, error share 0.889, interval [0.765, 0.952]);
+one is steady with symmetric errors (no bias detected). Numbers
+there are constructed; nothing ran a judge. Ruling out a flip rate
+above 0.05 at 95 percent confidence takes 73 pairs even with zero
+flips, and `pairs_needed_for_bias_tolerance` states that floor
+before the double-judging budget is spent. `judge_bias_markdown`
+renders the audit for a pull request.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 79 seeded faults
+faults and check they are caught. `benchmark` runs 84 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1318,18 +1366,23 @@ a thin perfect middle cell presented as proof, a genuine hold
 at the claimed window flagged, the same pass rate with outputs
 rewritten under batching, greedy answers flipping one way at
 production batch size, thirty clean pairs presented as proven batch
-invariance, sampling flips blamed on batching, and genuine
-invariance at the claimed batch size flagged.
+invariance, sampling flips blamed on batching, genuine
+invariance at the claimed batch size flagged, a pairwise judge
+picking the first-shown answer, a steady judge whose gold errors
+favour the longer answer, thirty clean pairs presented as a proven
+unbiased judge, longer answers winning called verbosity bias
+without gold, and a steady judge with symmetric errors flagged as
+biased.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 79/79 caught
+seeded faults: 84/84 caught
 ```
 
-Current result: 79 of 79 caught. `benchmarks/seeded_faults.py` writes
+Current result: 84 of 84 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1424,6 +1477,14 @@ in a grader, and the benchmark names it.
   caller error it cannot detect, and output hashes compare exact
   text, so harmless formatting drift counts as divergence unless
   the caller normalises before hashing.
+- The judge bias audit measures the total effect of swapping
+  order, which mixes slot preference with reading-order effects; it
+  cannot separate them, and a single-order ranking inherits the
+  total either way. Length is the caller unit, so formatting and
+  list structure ride along with it, and gold that itself rewards
+  length turns the verbosity check into agreement with a
+  length-loving gold. Pairs chosen for double judging may not
+  resemble the pairs the judge gates in production.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1431,7 +1492,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 568 tests
+Ran 591 tests
 
 OK
 ```
@@ -1441,7 +1502,7 @@ contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
 repeatability, Pareto frontier, sequential testing, training
 run contracts, prefix cache audit, effective context audit,
-batch invariance audit,
+batch invariance audit, judge bias audit,
 leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
