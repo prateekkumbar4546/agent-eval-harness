@@ -17,6 +17,17 @@ from .cache_audit import (
     summarise_cache_run,
 )
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
+from .batch_invariance import (
+    BatchClaimAudit,
+    BatchInvarianceSummary,
+    BatchInvarianceThresholds,
+    BatchProbe,
+    BatchSizeSummary,
+    audit_batch_claim,
+    batch_invariance_markdown,
+    pairs_needed_for_tolerance,
+    summarise_batch_invariance,
+)
 from .context_audit import (
     ContextAuditSummary,
     ContextAuditThresholds,
@@ -110,10 +121,12 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
+    "BatchClaimAudit", "BatchInvarianceSummary",
+    "BatchInvarianceThresholds", "BatchProbe", "BatchSizeSummary",
     "CacheAuditThresholds", "CacheComparison", "CacheRunSummary",
     "CalibrationBin", "CategorySummary", "ClassMetrics",
     "ContextAuditSummary", "ContextAuditThresholds", "ContextCell",
@@ -126,7 +139,8 @@ __all__ = [
     "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "bad_agent", "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
+    "audit_batch_claim", "bad_agent", "batch_invariance_markdown",
+    "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
     "compare_cache_runs", "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",
     "compare_slices", "compare_statistically", "empty_agent",
@@ -136,14 +150,14 @@ __all__ = [
     "audit_context_claim", "audit_suite", "context_audit_markdown",
     "grade", "holm_adjust", "hygiene_markdown", "probes_needed_for_floor",
     "summarise_context_probes",
-    "judge_markdown",
+    "judge_markdown", "pairs_needed_for_tolerance",
     "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pareto_markdown", "pass_at_k",
     "pass_pow_k", "percentile", "plan_sprt",
     "read_traces",
     "repeatability_markdown", "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite", "runs_needed",
     "save_suite", "suite_from_dict", "summarise", "summarise_cache_run", "summarise_repeated",
     "slices_markdown", "sprt_markdown", "sprt_paired", "summarise_failures", "summarise_pareto", "summarise_repeatability", "summarise_sampling",
-    "summarise_trend", "trend_markdown",
+    "summarise_batch_invariance", "summarise_trend", "trend_markdown",
     "theta1_for_delta", "validate_suite",
     "wilson_interval", "__version__",
 ]

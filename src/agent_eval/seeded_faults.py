@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .batch_invariance import BatchProbe, audit_batch_claim
 from .cache_audit import RequestCacheRecord, compare_cache_runs
 from .context_audit import ContextProbe, audit_context_claim
 from .contracts import Contract
@@ -149,6 +150,23 @@ def _context_grid(length_passes, per=25):
                 probes.append(ContextProbe(
                     f"{tokens}-{bucket}-{i}", tokens,
                     (bucket + 0.5) / 5, i < passes[bucket]))
+    return probes
+
+
+def _batch_probes(tasks=240, flip_down=0, rewrite=0, temperature=0.0):
+    probes = []
+    for size in (1, 32):
+        for i in range(tasks):
+            passed = i < int(0.8 * tasks)
+            digest = f"h{i}"
+            if size == 32:
+                if passed and i < flip_down:
+                    passed = False
+                if i < rewrite:
+                    digest = f"changed{i}"
+            probes.append(BatchProbe(
+                f"t{i}", size, passed, output_hash=digest,
+                temperature=temperature))
     return probes
 
 
@@ -586,6 +604,29 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              _context_grid([(8000, [25, 24, 24, 24, 25]),
                             (64000, [25, 24, 24, 24, 25])]),
              64000).verdict == "supported"),
+        ("same pass rate, outputs rewritten under batching",
+         "batch invariance output divergence",
+         lambda: audit_batch_claim(
+             "cand", _batch_probes(rewrite=48), 32).verdict
+         == "overstated"),
+        ("greedy answers flipping one way at production batch size",
+         "batch invariance flip rate",
+         lambda: audit_batch_claim(
+             "cand", _batch_probes(flip_down=30), 32).verdict
+         == "overstated"),
+        ("thirty clean pairs presented as proven batch invariance",
+         "batch invariance interval upper bound",
+         lambda: audit_batch_claim(
+             "cand", _batch_probes(tasks=30), 32).verdict == "unknown"),
+        ("sampling flips blamed on batching",
+         "batch invariance greedy guard",
+         lambda: audit_batch_claim(
+             "cand", _batch_probes(flip_down=40, temperature=0.7),
+             32).verdict == "unknown"),
+        ("genuine invariance at the claimed batch size flagged",
+         "batch invariance false positive guard",
+         lambda: audit_batch_claim(
+             "cand", _batch_probes(), 32).verdict == "supported"),
     ]
 
 

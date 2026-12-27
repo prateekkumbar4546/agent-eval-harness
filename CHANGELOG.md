@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.17.0 (2026-12-27)
+
+Batch invariance audit. An eval usually runs one request at a time
+while production serving batches, and batched kernels reduce in an
+order that depends on the batch shape, so a greedy decode that was
+deterministic alone can pick a different token under batching and
+rewrite the answer. Repeatability repeats the same conditions and
+cannot see the condition change. The audit pairs the same task
+across batch sizes and judges outcome flips and output text
+together, because a flat pass rate with a fifth of the outputs
+rewritten is luck, not invariance.
+
+- `BatchProbe` per measurement: task, batch size, pass or fail,
+  optional output hash, decoding temperature, optional score.
+  `summarise_batch_invariance` pairs every tested size against the
+  smallest one and reports flips split by direction with an exact
+  McNemar p-value, output divergence where hashes were recorded,
+  coverage of reference tasks, and the paired mean score delta. A
+  size reads invariant only when the flip interval upper bound
+  clears the tolerance (0.02 by default) and the divergence bound
+  clears its tolerance (0.05) where hashes cover enough pairs; no
+  hashes at all labels the verdict outcome only. Variant when a
+  lower bound already exceeds a tolerance, definitive even on a
+  thin pairing. Unknown for too few pairs, low coverage, a
+  straddling interval, hashes on a selected subset, or sampled
+  decoding, where flips are expected and blaming the batch would
+  be a category error. Duplicate probes for one task at one size
+  are an error; repeats belong to repeatability analysis.
+- The invariant ceiling is the largest tested size such that every
+  tested size up to it is invariant; a larger size holding after a
+  smaller one failed is reported as non-monotonic.
+  `audit_batch_claim` returns supported, overstated, or unknown
+  for a scores-hold-up-to-batch-N claim and refuses to extrapolate
+  past the largest size tested. `pairs_needed_for_tolerance`
+  states the planning floor: ruling out a flip rate above 0.02 at
+  95 percent confidence takes 189 pairs even with zero flips, so a
+  50 task suite cannot certify invariance at that tolerance.
+  `batch_invariance_markdown` renders the grid, and
+  `examples/batch_invariance.py` works a candidate whose pass rate
+  never moves off 0.800 while batch 32 flips 24 of 240 outcomes
+  and rewrites 48 outputs. Numbers there are constructed; nothing
+  ran a model. Batch size summarises the batch rather than naming
+  it, so different neighbours at the same size are averaged over,
+  and the module says so.
+- Seeded-fault benchmark grows to 79 faults: the same pass rate
+  with outputs rewritten under batching, greedy answers flipping
+  one way at production batch size, thirty clean pairs presented
+  as proven invariance, sampling flips blamed on batching, and
+  genuine invariance at the claimed size flagged. 79 of 79 caught.
+- 568 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.16.0 (2026-12-27)
 
 Effective context audit. An advertised context window states what

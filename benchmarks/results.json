@@ -1,6 +1,6 @@
 {
-  "total": 74,
-  "caught": 74,
+  "total": 79,
+  "caught": 79,
   "missed": [],
   "results": [
     {
@@ -444,6 +444,36 @@
     {
       "fault": "genuine hold at the claimed window flagged",
       "mechanism": "effective context audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "same pass rate, outputs rewritten under batching",
+      "mechanism": "batch invariance output divergence",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "greedy answers flipping one way at production batch size",
+      "mechanism": "batch invariance flip rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "thirty clean pairs presented as proven batch invariance",
+      "mechanism": "batch invariance interval upper bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "sampling flips blamed on batching",
+      "mechanism": "batch invariance greedy guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "genuine invariance at the claimed batch size flagged",
+      "mechanism": "batch invariance false positive guard",
       "caught": true,
       "error": null
     }

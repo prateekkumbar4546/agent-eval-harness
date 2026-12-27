@@ -352,3 +352,25 @@ And a claim past the longest tested length reads unknown for the
 reason unmeasured contamination fails elsewhere in this harness:
 the untested region is exactly where the failure the audit exists
 to catch would live.
+
+## Why batch invariance judges output text, not only outcomes
+
+A pass rate is a projection of the output through a grader, and
+projections lose the signal this audit exists to catch. Batched
+inference perturbs arithmetic, perturbed arithmetic flips near-tie
+tokens, and flipped tokens rewrite answers; whether a rewrite
+crosses the grader boundary is close to chance. Judging only
+outcomes therefore certifies the lucky case, where a fifth of the
+answers changed and the headline did not, as invariant. Hashing the
+output makes divergence visible before it reaches a grader, which
+is why a flat pass rate with rewritten outputs reads variant and
+why an outcome-only verdict is labelled as such instead of passing
+as the full claim.
+
+The greedy guard is the same discipline as the unknown verdicts
+elsewhere. At temperature above zero, flips between two runs carry
+no information about batching, because the same batch twice already
+flips. Reporting variant there would blame the serving stack for
+sampling, and reporting invariant would be worse. Unknown, with the
+reason stated, is the only honest reading, and the fix is a greedy
+probe run rather than a looser tolerance.

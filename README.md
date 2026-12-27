@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 74/74
+seeded faults caught: 79/79
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -1205,10 +1205,79 @@ needs at least 80 probes before holds is reachable at all.
 `probes_needed_for_floor` states that number before the inference
 budget is spent, not after.
 
+## Batch invariance audit: a score at batch 1 is a claim about batch 1
+
+An eval usually runs one request at a time. Production serving
+batches: continuous batching packs unrelated requests together,
+kernels reduce in an order that depends on the batch shape, and
+padding or chunked prefill changes the arithmetic, so a greedy
+decode that was deterministic alone can pick a different token when
+a near tie rounds the other way. One different token early in a long
+answer is a different answer. Repeatability cannot see this, because
+it repeats the same conditions; here the condition itself changes
+and everything else is held fixed. `audit_batch_claim` pairs the
+same task across batch sizes under greedy decoding before a score
+is trusted at a batch size it was never measured at.
+
+Each probe is a `BatchProbe`: task, batch size, pass or fail, an
+optional hash of the output text, and the decoding temperature.
+Probes are caller measurements from whatever serving stack the caller
+ran; nothing here runs a model or batches a request.
+`summarise_batch_invariance` pairs every tested size against the
+smallest one and reports two things per size: outcome flips, split
+into pass to fail and fail to pass with an exact McNemar p-value so
+symmetric numerical noise reads differently from the batch quietly
+making the model worse, and output divergence, how often the text
+itself changed where hashes were recorded. The second number is the
+one a pass rate hides: a flat headline with a fifth of the outputs
+rewritten is not invariance, it is luck that the rewrites landed on
+the same side of the grader.
+
+```python
+from agent_eval import BatchProbe, audit_batch_claim
+
+audit = audit_batch_claim("candidate", probes, claimed_max_batch=32)
+print(audit.verdict, audit.invariant_up_to)
+for reason in audit.reasons:
+    print("-", reason)
+```
+
+A size reads **invariant** only when the upper Wilson bound on the
+flip rate clears the tolerance (0.02 by default) and, where hashes
+cover enough pairs, the divergence bound clears its tolerance (0.05
+by default). With no hashes at all the verdict is labelled outcome
+only, because the text was never checked. A size reads **variant**
+when a lower bound already exceeds a tolerance, which is definitive
+even on a thin pairing. Anything else is **unknown**: too few pairs,
+coverage under 90 percent of reference tasks, an interval straddling
+the tolerance, hashes recorded for a selected subset, or sampled
+decoding, where flips are expected and blaming the batch would be a
+category error. The invariant ceiling is the largest tested size
+such that every tested size up to it is invariant; a larger size
+holding after a smaller one failed is reported as non-monotonic.
+The claim verdict follows the context audit pattern: **supported**
+when a tested size at or past the claim is invariant and nothing up
+to it was variant or unjudged, **overstated** when a size at or
+below the claim is variant, and **unknown** when the claim runs
+past the largest size tested, since extrapolation is refused.
+`batch_invariance_markdown` renders the grid for a pull request,
+and `examples/batch_invariance.py` works a candidate whose pass
+rate never moves off 0.800 while batch 32 flips 24 of 240 outcomes
+in both directions and rewrites 48 outputs (invariant up to batch
+8, claim of 32 overstated). Numbers there are constructed; nothing
+ran a model.
+
+Sample size is part of the audit. Ruling out a flip rate above 0.02
+at 95 percent confidence takes 189 pairs even with zero flips, so a
+50 task suite cannot certify invariance at that tolerance however
+clean it looks, and zero flips in 30 pairs still allows a flip rate
+near 0.11. `pairs_needed_for_tolerance` states the number before
+the inference budget is spent.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 74 seeded faults
+faults and check they are caught. `benchmark` runs 79 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1245,18 +1314,22 @@ headline, forgetting masked by a primary score gain, reward
 climbing while held-out quality falls, a data mixture drifted
 from the designed run, an advertised context window with a
 collapsed middle, a context claim past the longest tested length,
-a thin perfect middle cell presented as proof, and a genuine hold
-at the claimed window flagged.
+a thin perfect middle cell presented as proof, a genuine hold
+at the claimed window flagged, the same pass rate with outputs
+rewritten under batching, greedy answers flipping one way at
+production batch size, thirty clean pairs presented as proven batch
+invariance, sampling flips blamed on batching, and genuine
+invariance at the claimed batch size flagged.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 74/74 caught
+seeded faults: 79/79 caught
 ```
 
-Current result: 74 of 74 caught. `benchmarks/seeded_faults.py` writes
+Current result: 79 of 79 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1343,6 +1416,14 @@ in a grader, and the benchmark names it.
   partial credit retrieval is invisible, and holding at the
   lengths tested says nothing about lengths between or past them
   beyond the prefix rule the effective length already states.
+- The batch invariance audit treats batch size as the condition,
+  but two batches of the same size with different neighbours,
+  sequence lengths, or positions are different computations, and
+  the audit averages over whatever compositions the caller ran.
+  Pairing is by task, so a prompt that changed between sizes is a
+  caller error it cannot detect, and output hashes compare exact
+  text, so harmless formatting drift counts as divergence unless
+  the caller normalises before hashing.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1350,7 +1431,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 541 tests
+Ran 568 tests
 
 OK
 ```
@@ -1360,6 +1441,7 @@ contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
 repeatability, Pareto frontier, sequential testing, training
 run contracts, prefix cache audit, effective context audit,
+batch invariance audit,
 leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
