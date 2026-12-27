@@ -16,6 +16,7 @@
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
     python -m agent_eval audit --suite examples/suites/smoke.json
+    python -m agent_eval repeatability --inputs run1.json run2.json run3.json
 
 Exit codes: 0 success, 1 a gate or benchmark failed, 2 usage or input
 error. ``run`` exits 0 even when tasks fail, unless ``--fail-under``
@@ -37,6 +38,11 @@ from .hygiene import audit_suite, hygiene_markdown
 from .judge import JudgeGateThresholds, calibrate_judges, judge_markdown
 from .leaderboard import leaderboard_markdown, report_markdown
 from .regression import GateConfig, compare_reports
+from .repeatability import (
+    RepeatabilityThresholds,
+    repeatability_markdown,
+    summarise_repeatability,
+)
 from .runner import RunReport, run_suite
 from .sampling import run_sampling, summarise_sampling
 from .seeded_faults import run_seeded_faults
@@ -209,6 +215,32 @@ def build_parser() -> argparse.ArgumentParser:
     judge.add_argument("--fail-if-untrustworthy", action="store_true",
                        help="exit 1 when any judge is not trustworthy "
                             "for gating")
+
+    repeatability = sub.add_parser(
+        "repeatability", help="how much of a score is noise: flip "
+                              "rate, Fleiss kappa across runs, "
+                              "variance components, runs needed")
+    repeatability.add_argument("--inputs", nargs="+", required=True,
+                               help="saved run reports of the same "
+                                    "suite by the same system")
+    repeatability.add_argument("--confidence", type=float, default=0.95)
+    repeatability.add_argument(
+        "--target-half-width", type=float, default=0.02,
+        help="half width the runs-needed estimate targets for the "
+             "mean pass rate interval")
+    repeatability.add_argument("--min-runs", type=int, default=3,
+                               help="smallest run count that can earn "
+                                    "a verdict")
+    repeatability.add_argument("--max-flip-rate", type=float, default=0.05)
+    repeatability.add_argument("--min-kappa", type=float, default=0.80)
+    repeatability.add_argument("--json", action="store_true",
+                               help="print JSON")
+    repeatability.add_argument("--markdown", action="store_true",
+                               help="print a markdown table")
+    repeatability.add_argument("--out", help="write output here instead of stdout")
+    repeatability.add_argument(
+        "--fail-if-not-repeatable", action="store_true",
+        help="exit 1 unless the verdict is repeatable")
 
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
@@ -498,6 +530,26 @@ def main(argv: list[str] | None = None) -> int:
             _write_or_print(text, args.out)
             if args.fail_if_untrustworthy and len(
                     summary.trustworthy_judges) != len(summary.judges):
+                return 1
+            return 0
+
+        if args.command == "repeatability":
+            reports = [RunReport.load(path) for path in args.inputs]
+            summary = summarise_repeatability(
+                reports, confidence=args.confidence,
+                target_half_width=args.target_half_width,
+                thresholds=RepeatabilityThresholds(
+                    min_runs=args.min_runs,
+                    max_flip_rate=args.max_flip_rate,
+                    min_kappa=args.min_kappa))
+            if args.json:
+                text = json.dumps(summary.to_dict(), indent=2) + "\n"
+            elif args.markdown:
+                text = repeatability_markdown(summary)
+            else:
+                text = summary.summary() + "\n"
+            _write_or_print(text, args.out)
+            if args.fail_if_not_repeatable and not summary.repeatable:
                 return 1
             return 0
 

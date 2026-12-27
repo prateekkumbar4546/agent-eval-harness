@@ -1,6 +1,6 @@
 {
-  "total": 53,
-  "caught": 53,
+  "total": 56,
+  "caught": 56,
   "missed": [],
   "results": [
     {
@@ -318,6 +318,24 @@
     {
       "fault": "one question counted twice as two tasks",
       "mechanism": "suite hygiene audit",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "constant headline hiding churning tasks",
+      "mechanism": "repeatability flip rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "coin-flip agent presented as repeatable",
+      "mechanism": "repeatability Fleiss kappa",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "two identical runs presented as proven repeatability",
+      "mechanism": "repeatability small-sample guard",
       "caught": true,
       "error": null
     }

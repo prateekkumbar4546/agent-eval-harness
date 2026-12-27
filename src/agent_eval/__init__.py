@@ -37,6 +37,15 @@ from .judge import (
 from .leaderboard import leaderboard_markdown, report_markdown
 from .models import AgentInput, AgentResult, GradeResult, Suite, Task, ToolCall
 from .regression import GateConfig, GateResult, compare_reports
+from .repeatability import (
+    RepeatabilitySummary,
+    RepeatabilityThresholds,
+    TaskRepeatability,
+    fleiss_kappa,
+    repeatability_markdown,
+    runs_needed,
+    summarise_repeatability,
+)
 from .runner import RunReport, TaskOutcome, read_traces, run_suite
 from .sampling import (
     SamplingResult,
@@ -61,7 +70,7 @@ from .stats import (
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -69,24 +78,24 @@ __all__ = [
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "PriceTable",
-    "RepeatedSummary", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
-    "StatisticalComparison", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
+    "RepeatedSummary", "RepeatabilitySummary", "RepeatabilityThresholds", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
+    "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
     "bad_agent", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
     "compare_reports",
     "compare_slices", "compare_statistically", "empty_agent",
     "expensive_agent", "expected_calibration_error",
-    "extract_number", "failures_markdown", "good_agent",
+    "extract_number", "failures_markdown", "fleiss_kappa", "good_agent",
     "HygieneFinding", "HygieneReport",
     "audit_suite", "grade", "holm_adjust", "hygiene_markdown",
     "judge_markdown",
     "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",
-    "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite",
+    "repeatability_markdown", "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite", "runs_needed",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
-    "slices_markdown", "summarise_failures", "summarise_sampling",
+    "slices_markdown", "summarise_failures", "summarise_repeatability", "summarise_sampling",
     "summarise_trend", "trend_markdown",
     "validate_suite",
     "wilson_interval", "__version__",

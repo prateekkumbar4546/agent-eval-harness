@@ -95,6 +95,9 @@ sometimes on smoke v1: 5 attempts per task, 15 tasks
   widest per task pass rate interval: arith-add 0.231 to 0.882 (95% Wilson, 5 attempts)
   observed cost $0.0009 for all attempts ($0.0002 per run)
 
+sometimes agent repeatability across its attempts:
+  flip rate 1.000, Fleiss kappa -0.250, pass rate std 0.548, verdict not_repeatable
+
 why the bad agent failed, by cause:
 15 failures in 15 outcomes (1 run of smoke v1, agents: bad)
   wrong_answer: 8 (53.3% of failures, weighted 47.1%, any-category 8) tasks: arith-add, arith-divide, arith-subtract, capital-france, capital-japan, date-format, reverse-word, sentiment
@@ -116,7 +119,7 @@ judge calibration against gold labels:
   careful: accuracy 0.920, kappa 0.840, verdict trustworthy_for_gating
   lenient: accuracy 0.500, kappa 0.000, verdict not_trustworthy
 
-seeded faults caught: 53/53
+seeded faults caught: 56/56
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -366,6 +369,96 @@ confidence level is set with `--confidence` on `stability`, `sample`,
 and `passk`, and a value outside (0, 1) is an error. In Python the
 same pieces are `compare_statistically`, `wilson_interval`,
 `mcnemar_exact_p`, and `summarise_repeated`.
+
+## Repeatability: how much of the score is noise
+
+`stability` names the flaky tasks. `repeatability` answers the
+measurement question behind them: run the same system on the same
+suite again, and how far does the headline move, how often do task
+outcomes flip, and how many runs pin the mean pass rate to a stated
+width? A gate threshold smaller than the run to run noise is not a
+gate, it is a coin toss with a changelog.
+
+The case that motivates it is a headline that never moves while the
+tasks underneath churn. Four runs of twenty tasks, each passing
+exactly half, with the passing half swapping every run:
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval repeatability \
+    --inputs run1.json run2.json run3.json run4.json
+repeatability (4 runs, 20 tasks, 95% intervals):
+  pass rates: 0.500 0.500 0.500 0.500
+  mean pass rate 0.500 (between-run std 0.000, mean interval 0.500 to 0.500, normal approximation)
+  flip rate 1.000 of adjacent task outcomes, pairwise discordance 0.667, Fleiss kappa -0.333
+  flaky tasks: 20 of 20 (t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18, t19)
+  score variance within tasks 0.3333, between tasks 0.0000, ICC 0.000
+  repeatability coefficient 1.600 (smallest score change between two runs of one task that clears noise)
+  noise floor std 0.129 predicted from independent task flips, observed 0.000
+  runs needed for a 95% mean interval of half width 0.020: 161
+  verdict: not_repeatable
+    pass: runs 4 against minimum 3
+    pass: tasks 20 against minimum 10
+    fail: flip rate 1.000 against maximum 0.050
+    fail: Fleiss kappa -0.333 against minimum 0.800
+    pass: pass rate std 0.000 against maximum 0.020
+```
+
+Five pieces, each answering a different question. Flip rate is the
+share of adjacent run pairs where a task outcome changes, with
+pairwise discordance over all run pairs beside it; the example
+above flips every task every run under a flat headline. Fleiss'
+kappa treats each run as a rater labelling every task pass or fail
+and corrects agreement for what the overall pass rate predicts, so
+an agent passing each task half the time at random scores near or
+below zero however stable its average looks. The between-run
+standard deviation of the pass rate sits next to a noise floor, the
+spread predicted if tasks flip independently at their observed
+rates (using the unbiased per task variance estimate, because the
+plug-in rate understates it at small run counts). Observed spread
+far above the floor means runs differ by more than independent
+flips explain, for example a shared outage or a configuration
+change between runs; observed spread below it, as in the churn
+example, means flips are cancelling out in the headline. Variance
+components split score variance into within-task noise and
+between-task difficulty, and their ratio is the intraclass
+correlation; the repeatability coefficient derived from the
+within-task part is the smallest score change between two runs of
+one task that clears the noise. Runs needed turns the observed
+spread into a budget: the runs implied for a target interval half
+width on the mean pass rate, planned on the larger of the observed
+spread and the noise floor, which is why the flat headline above
+still asks for 161 runs.
+
+The verdict is coarse on purpose. `repeatable` needs every
+documented threshold to clear: at least 3 runs and 10 tasks, flip
+rate at most 0.05, kappa at least 0.80, and pass rate std at most
+0.02, with every check listed pass or fail next to its number.
+Below the run or task minimum the verdict is
+`inconclusive_small_sample` however clean the runs look, because
+two identical runs are also what a coin landing the same way twice
+looks like. A single observed outcome class, every task passing in
+every run, caps the verdict at `use_with_caution`: repeatability of
+the other outcome was never measured, and kappa is 1 there by
+convention, not by evidence. Middling noise is `use_with_caution`,
+usable when runs are averaged and not as a single gating run;
+anything worse is `not_repeatable`. Thresholds live in
+`RepeatabilityThresholds`, `--min-runs`, `--max-flip-rate`, and
+`--min-kappa` move them from the command line, and
+`--fail-if-not-repeatable` makes CI exit 1 unless the verdict is
+`repeatable`. `--json` and `--markdown` give machine readable and
+pull-request forms. In Python: `summarise_repeatability`,
+`fleiss_kappa`, `runs_needed`, `repeatability_markdown`.
+
+Runs must share suite name, version, task set, and task weights.
+Differing agent names earn a warning rather than an error, because
+the spread then mixes system differences with noise and only the
+person who saved the runs knows whether that was intended. One
+limit to keep in mind: the runs are treated as independent repeats
+of the same system, the noise floor assumes tasks flip
+independently so correlated failures make it optimistic, and the
+runs-needed estimate assumes future runs spread like the observed
+ones, which a small run count estimates badly. It is a planning
+number, not a promise.
 
 ## Slice comparison: the headline can hide a broken tag
 
@@ -703,6 +796,9 @@ the table.
   pairwise gate can see.
 - `judge --input labels.json` calibrates judges against gold labels:
   kappa, per class precision and recall, ECE, and a gating verdict.
+- `repeatability --inputs a.json b.json c.json` measures run to run
+  noise: flip rate, Fleiss kappa across runs, variance components,
+  and the runs needed for a target interval width.
   `passk --inputs a.json b.json c.json` computes the same summary
   from saved repeated runs.
 
@@ -745,7 +841,7 @@ different vocabulary slip past; the threshold is a flag
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 53 seeded faults
+faults and check they are caught. `benchmark` runs 56 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -769,18 +865,20 @@ judge called trustworthy, an overconfident judge called trustworthy,
 twelve perfect labels presented as a proven judge, two judges
 agreeing with each other while both always pass, a vacuous
 contract, the same prompt graded against two expected answers, an
-expected answer leaked into its own prompt, and one question counted
-twice as two tasks.
+expected answer leaked into its own prompt, one question counted
+twice as two tasks, a constant headline hiding tasks that flip every
+run, a coin-flip agent presented as repeatable, and two identical
+runs presented as proven repeatability.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 53/53 caught
+seeded faults: 56/56 caught
 ```
 
-Current result: 53 of 53 caught. `benchmarks/seeded_faults.py` writes
+Current result: 56 of 56 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -809,6 +907,11 @@ in a grader, and the benchmark names it.
   that change the prompt, or an agent that adapts between attempts
   break that assumption, and k beyond the attempts actually run is
   refused rather than extrapolated.
+- Repeatability treats runs as independent repeats of the same
+  system. Changes between runs land in the spread, the noise floor
+  assumes tasks flip independently so correlated failures make it
+  optimistic, and runs needed is a planning estimate from the
+  observed spread, not a guarantee about future runs.
 - The failure taxonomy classifies what the graders recorded. A
   failure whose grade details are missing or unfamiliar lands in
   `unclassified` rather than being guessed at, and the primary
@@ -839,7 +942,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 349 tests in 4.0s
+Ran 377 tests in 4.0s
 
 OK
 ```
@@ -847,6 +950,7 @@ OK
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
+repeatability,
 leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

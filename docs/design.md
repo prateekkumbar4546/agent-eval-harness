@@ -212,3 +212,33 @@ in the same direction. Gold is the arbiter, which is also the limit:
 calibration measures agreement with gold, and wrong or
 unrepresentative gold makes the verdict precise about the wrong
 question.
+
+## Why repeatability is measured separately from stability
+
+Stability names flaky tasks, which is a debugging list. It does not
+say whether a single run can gate a release, and that is a
+measurement question with its own traps. The first trap is a flat
+headline over churning tasks: half the suite flips one way, half
+the other, the pass rate never moves, and every headline check
+calls the system stable while no individual outcome repeats. Flip
+rate and Fleiss' kappa across runs exist to catch exactly that,
+kappa because raw agreement flatters a suite whose pass rate is
+extreme, the same reason judge calibration does not stop at
+accuracy.
+
+The second trap is treating observed spread as the whole story.
+Independent task flips already predict a floor for the single-run
+pass rate spread, so observed spread is only interpretable next to
+that floor: far above it, something run level is moving; below it,
+flips are cancelling. Planning runs needed on the larger of the
+two keeps a lucky flat headline from budgeting one run. The
+variance components split serves the score version of the same
+question, separating task difficulty, which is signal, from
+within-task wobble, which is the noise a score gate has to clear.
+
+The verdict follows the pattern used elsewhere here: thresholds in
+the open, every check listed with its number, an inconclusive
+verdict below a minimum evidence base, and a cap when only one
+outcome class was ever observed. Two identical runs and four
+all-pass runs both look perfect and prove little, and the verdict
+says so instead of certifying them.

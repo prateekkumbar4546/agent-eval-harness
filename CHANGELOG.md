@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.11.0 (2026-12-27)
+
+Repeatability analysis. `stability` named the flaky tasks, but
+nothing said how much of a headline score is run to run noise, how
+often outcomes flip under a flat headline, or how many runs a
+trustworthy mean takes. A gate threshold smaller than the noise is
+a coin toss with a changelog.
+
+- `repeatability` command and `summarise_repeatability`: flip rate
+  over adjacent run pairs and pairwise discordance over all pairs,
+  Fleiss' kappa treating each run as a rater labelling tasks pass
+  or fail, between-run pass rate mean, standard deviation, and a
+  normal approximation interval, score variance components
+  (within-task noise against between-task difficulty, with the
+  intraclass correlation and a repeatability coefficient), and a
+  runs-needed estimate for a target interval half width.
+  `fleiss_kappa` and `runs_needed` are exported for reuse, and
+  `repeatability_markdown` gives the pull-request table.
+- A noise floor next to the observed spread: the single-run pass
+  rate standard deviation predicted if tasks flip independently at
+  their observed rates, using the unbiased per task variance
+  estimate. Observed spread far above the floor points at run
+  level differences such as a shared outage or a configuration
+  change; spread below it means flips are cancelling in the
+  headline. Runs needed is planned on the larger of the two, so
+  four runs at a constant 0.500 pass rate with every task flipping
+  every run (flip rate 1.000, kappa -0.333, verdict
+  `not_repeatable`) still ask for 161 runs at a 0.020 half width.
+- A verdict with documented, configurable thresholds in
+  `RepeatabilityThresholds`: at least 3 runs and 10 tasks, flip
+  rate at most 0.05, kappa at least 0.80, pass rate std at most
+  0.02, every check listed pass or fail with its number. Below the
+  evidence minimum the verdict is `inconclusive_small_sample`
+  however clean the runs look; a single observed outcome class
+  caps the verdict at `use_with_caution`, because repeatability of
+  the other outcome was never measured and kappa is 1 there by
+  convention; middling noise is `use_with_caution`, anything worse
+  `not_repeatable`. `--fail-if-not-repeatable` exits 1 for CI;
+  `--json` and `--markdown` forms included.
+- Input guardrails: suite name, version, task set, and task
+  weights must match across runs; differing agent names warn,
+  because the spread then mixes system differences with noise.
+- Demo prints the sometimes agent's repeatability across its five
+  attempts: flip rate 1.000, kappa -0.250, verdict
+  `not_repeatable`.
+- Seeded-fault benchmark grows to 56 faults: a constant headline
+  hiding churning tasks, a coin-flip agent presented as
+  repeatable, and two identical runs presented as proven
+  repeatability must all be caught. 56 of 56 caught.
+- 377 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.10.0 (2026-12-26)
 
 Suite hygiene audit. Every other command grades the agent; this one

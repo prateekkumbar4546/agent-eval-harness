@@ -12,7 +12,7 @@ from agent_eval import (
     AGENTS, AgentResult, GateConfig, calibrate_judges, compare_reports,
     compare_slices, leaderboard_markdown,
     load_suite, run_sampling, run_seeded_faults, run_suite,
-    summarise_failures,
+    summarise_failures, summarise_repeatability,
 )
 
 SUITE = Path(__file__).parent / "suites" / "smoke.json"
@@ -49,6 +49,17 @@ def main() -> None:
     sampled = run_sampling(sometimes, suite, attempts=5,
                            agent_name="sometimes", ks=[1, 3, 5])
     print(sampled.summary.summary())
+
+    # The same attempts through the repeatability lens: every task
+    # flips on alternate attempts, so no single run of this agent
+    # should gate anything.
+    print()
+    print("sometimes agent repeatability across its attempts:")
+    repeatability = summarise_repeatability(sampled.reports)
+    print(f"  flip rate {repeatability.flip_rate:.3f}, "
+          f"Fleiss kappa {repeatability.kappa:.3f}, "
+          f"pass rate std {repeatability.pass_rate_std:.3f}, "
+          f"verdict {repeatability.verdict}")
 
     print()
     print("why the bad agent failed, by cause:")

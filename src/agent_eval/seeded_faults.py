@@ -18,6 +18,7 @@ from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
 from .models import AgentResult, Suite, Task, ToolCall
 from .regression import GateConfig, compare_reports
+from .repeatability import summarise_repeatability
 from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
 from .slices import compare_slices
@@ -392,6 +393,32 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
                       grader={"type": "exact", "expected": "Paris"},
                       expected="Paris"),
              ])).findings)),
+        ("constant headline hiding churning tasks",
+         "repeatability flip rate",
+         lambda: (lambda r: r.pass_rate_std == 0.0
+                  and r.flip_rate == 1.0
+                  and r.verdict == "not_repeatable")(
+             summarise_repeatability([
+                 _pattern_report("a", "P" * 10 + "F" * 10),
+                 _pattern_report("a", "F" * 10 + "P" * 10),
+                 _pattern_report("a", "P" * 10 + "F" * 10),
+                 _pattern_report("a", "F" * 10 + "P" * 10)]))),
+        ("coin-flip agent presented as repeatable",
+         "repeatability Fleiss kappa",
+         lambda: (lambda r: r.kappa < 0
+                  and r.verdict == "not_repeatable")(
+             summarise_repeatability([
+                 _pattern_report("a", "P" * 20),
+                 _pattern_report("a", "F" * 20),
+                 _pattern_report("a", "P" * 20),
+                 _pattern_report("a", "F" * 20),
+                 _pattern_report("a", "P" * 20)]))),
+        ("two identical runs presented as proven repeatability",
+         "repeatability small-sample guard",
+         lambda: summarise_repeatability([
+             _pattern_report("a", "P" * 18 + "FF"),
+             _pattern_report("a", "P" * 18 + "FF"),
+         ]).verdict == "inconclusive_small_sample"),
     ]
 
 
