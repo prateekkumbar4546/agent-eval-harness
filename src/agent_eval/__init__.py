@@ -21,6 +21,7 @@ from .failures import (
     summarise_failures,
 )
 from .graders import GRADERS, extract_number, grade
+from .hygiene import HygieneFinding, HygieneReport, audit_suite, hygiene_markdown
 from .judge import (
     CalibrationBin,
     ClassMetrics,
@@ -60,7 +61,7 @@ from .stats import (
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -77,7 +78,9 @@ __all__ = [
     "compare_slices", "compare_statistically", "empty_agent",
     "expensive_agent", "expected_calibration_error",
     "extract_number", "failures_markdown", "good_agent",
-    "grade", "holm_adjust", "judge_markdown",
+    "HygieneFinding", "HygieneReport",
+    "audit_suite", "grade", "holm_adjust", "hygiene_markdown",
+    "judge_markdown",
     "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",

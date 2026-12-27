@@ -116,7 +116,7 @@ judge calibration against gold labels:
   careful: accuracy 0.920, kappa 0.840, verdict trustworthy_for_gating
   lenient: accuracy 0.500, kappa 0.000, verdict not_trustworthy
 
-seeded faults caught: 50/50
+seeded faults caught: 53/53
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -706,10 +706,46 @@ the table.
   `passk --inputs a.json b.json c.json` computes the same summary
   from saved repeated runs.
 
+## Suite hygiene: audit the eval before it audits the agent
+
+A pass rate is only as honest as the suite behind it. `audit` looks
+for the quiet ways a suite corrupts its own score before any agent
+runs: duplicate tasks that count one question twice, the same prompt
+graded against two different expected answers (a deterministic agent
+cannot pass both), near-duplicate prompts that measure one skill
+several times, expected answers already sitting in the prompt, and
+one task carrying so much weight that the weighted score is mostly
+that task. Contradictions and leaks are errors and exit 1;
+duplicates, near duplicates, and weight concentration are warnings,
+because each is sometimes deliberate and always worth naming. The
+report also gives effective tasks, 1 over the sum of squared weight
+shares, so a 15-task suite whose weights concentrate reads as the
+smaller suite it behaves like.
+
+```console
+$ PYTHONPATH=src python3 -m agent_eval audit --suite examples/suites/smoke.json
+# Suite hygiene: smoke v1
+
+15 tasks, effective tasks 13.76 after weight concentration, 0 errors, 1 warnings.
+
+- [warning] same_prompt_different_grader (weather-json, weather-contract): same prompt graded two different ways; deliberate multi-grader coverage still counts one prompt twice
+```
+
+That warning is real and stays: the smoke suite grades one weather
+prompt with a JSON grader and a contract grader on purpose, and the
+audit names the double count instead of hiding it. Two false alarms
+are designed out and stated: a classification prompt that lists its
+label options ("positive or negative") names the answer without
+giving it away, and expected answers under four characters appear in
+prompts by accident too often to call a leak. Near-duplicate
+detection is token-set similarity, not meaning, so paraphrases with
+different vocabulary slip past; the threshold is a flag
+(`--near-threshold`), and `--strict` exits 1 on warnings too.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 50 seeded faults
+faults and check they are caught. `benchmark` runs 53 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -731,18 +767,20 @@ not be called a declining trend, three runs presented as a trend,
 an always-pass judge at 90% accuracy called trustworthy, a coin-flip
 judge called trustworthy, an overconfident judge called trustworthy,
 twelve perfect labels presented as a proven judge, two judges
-agreeing with each other while both always pass, and a vacuous
-contract.
+agreeing with each other while both always pass, a vacuous
+contract, the same prompt graded against two expected answers, an
+expected answer leaked into its own prompt, and one question counted
+twice as two tasks.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 50/50 caught
+seeded faults: 53/53 caught
 ```
 
-Current result: 50 of 50 caught. `benchmarks/seeded_faults.py` writes
+Current result: 53 of 53 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -801,15 +839,15 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 332 tests in 3.8s
+Ran 349 tests in 4.0s
 
 OK
 ```
 
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
-failures, slices, trend, judge calibration, leaderboard, seeded
-faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
+failures, slices, trend, judge calibration, suite hygiene,
+leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
 

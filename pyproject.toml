@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-eval-harness"
-version = "0.9.0"
+version = "0.10.0"
 description = "Eval harness for agents: task suites, graders, contract invariants, cost and latency accounting, regression gates, statistical comparison, pass@k and pass^k sampling, failure taxonomy, per-tag slice comparison with Holm correction, run-over-run trend detection, judge calibration against gold labels, bundled demo suite"
 readme = "README.md"
 requires-python = ">=3.10"

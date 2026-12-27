@@ -15,6 +15,7 @@
     python -m agent_eval judge --input labels.json
     python -m agent_eval benchmark
     python -m agent_eval validate --suite examples/suites/smoke.json
+    python -m agent_eval audit --suite examples/suites/smoke.json
 
 Exit codes: 0 success, 1 a gate or benchmark failed, 2 usage or input
 error. ``run`` exits 0 even when tasks fail, unless ``--fail-under``
@@ -32,6 +33,7 @@ from pathlib import Path
 from .agents import AGENTS, AGENT_DESCRIPTIONS
 from .demo import run_demo
 from .failures import failures_markdown, summarise_failures
+from .hygiene import audit_suite, hygiene_markdown
 from .judge import JudgeGateThresholds, calibrate_judges, judge_markdown
 from .leaderboard import leaderboard_markdown, report_markdown
 from .regression import GateConfig, compare_reports
@@ -214,6 +216,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     validate = sub.add_parser("validate", help="validate a suite file")
     validate.add_argument("--suite", required=True)
+
+    audit = sub.add_parser(
+        "audit", help="audit a suite for duplicate, contradictory, "
+                      "near-duplicate, and leaked-answer tasks")
+    audit.add_argument("--suite", required=True)
+    audit.add_argument("--near-threshold", type=float, default=0.85,
+                       help="prompt token similarity that counts as a "
+                            "near duplicate")
+    audit.add_argument("--json", action="store_true", help="print JSON")
+    audit.add_argument("--strict", action="store_true",
+                       help="exit 1 on warnings too, not only errors")
     return parser
 
 
@@ -278,6 +291,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate":
             suite = load_suite(args.suite)
             print(f"suite {suite.name} v{suite.version}: {len(suite.tasks)} tasks, valid")
+            return 0
+
+        if args.command == "audit":
+            suite = load_suite(args.suite)
+            report = audit_suite(suite, near_threshold=args.near_threshold)
+            if args.json:
+                print(json.dumps(report.to_dict(), indent=2))
+            else:
+                print(hygiene_markdown(report), end="")
+            if report.errors or (args.strict and report.warnings):
+                return 1
             return 0
 
         if args.command == "run":

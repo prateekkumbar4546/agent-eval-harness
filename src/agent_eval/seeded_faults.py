@@ -14,8 +14,9 @@ from typing import Any, Callable
 from .contracts import Contract
 from .failures import classify_failure, summarise_failures
 from .graders import grade
+from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
-from .models import AgentResult, Task, ToolCall
+from .models import AgentResult, Suite, Task, ToolCall
 from .regression import GateConfig, compare_reports
 from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
@@ -361,6 +362,36 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("vacuous contract with no invariants", "vacuity probe",
          lambda: Contract("empty", invariants=[])
          .vacuity_probe({"city": "Austin", "temp_c": 31})["vacuous"]),
+        ("same prompt graded against two expected answers",
+         "suite hygiene audit",
+         lambda: bool(audit_suite(Suite(name="fault", tasks=[
+             Task(id="a", prompt="Capital of France?",
+                  grader={"type": "exact", "expected": "Paris"},
+                  expected="Paris"),
+             Task(id="b", prompt="Capital of France?",
+                  grader={"type": "exact", "expected": "Lyon"},
+                  expected="Lyon"),
+         ])).errors)),
+        ("expected answer leaked into the prompt",
+         "suite hygiene audit",
+         lambda: bool(audit_suite(Suite(name="fault", tasks=[
+             Task(id="a",
+                  prompt="The capital of France is Paris. "
+                         "What is the capital of France?",
+                  grader={"type": "exact", "expected": "Paris"},
+                  expected="Paris"),
+         ])).errors)),
+        ("one question counted twice as two tasks",
+         "suite hygiene audit",
+         lambda: any(f.kind == "duplicate_task" for f in audit_suite(
+             Suite(name="fault", tasks=[
+                 Task(id="a", prompt="Capital of France?",
+                      grader={"type": "exact", "expected": "Paris"},
+                      expected="Paris"),
+                 Task(id="b", prompt="Capital of France?",
+                      grader={"type": "exact", "expected": "Paris"},
+                      expected="Paris"),
+             ])).findings)),
     ]
 
 

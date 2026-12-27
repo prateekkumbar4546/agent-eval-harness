@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.10.0 (2026-12-26)
+
+Suite hygiene audit. Every other command grades the agent; this one
+grades the suite, because a pass rate is only as honest as the tasks
+behind it.
+
+- `audit --suite` command and `audit_suite`: duplicate tasks (one
+  question counted twice), contradictory labels (same prompt, two
+  different expected answers, an error a deterministic agent cannot
+  pass both sides of), near-duplicate prompts by token-set Jaccard
+  similarity (`--near-threshold`, default 0.85), leaked answers (the
+  expected answer already in the prompt, an error), and weight
+  concentration (one task over half the total weight). The report
+  carries effective tasks, 1 over the sum of squared weight shares.
+  Errors exit 1; `--strict` exits 1 on warnings too; `--json` prints
+  the report as JSON. Python API: `audit_suite`, `hygiene_markdown`,
+  `HygieneReport`, `HygieneFinding`.
+- Two false alarms designed out, both found by auditing the bundled
+  smoke suite: a classification prompt listing its label options is
+  not a leak, and the same prompt under complementary graders (JSON
+  shape beside contract) is a double-count warning, not a
+  contradiction. The smoke suite audits to 0 errors and that one
+  honest warning, effective tasks 13.76 of 15.
+- Seeded-fault benchmark grows to 53 faults: contradictory labels, a
+  leaked answer, and a duplicated question must all be caught.
+  53 of 53 caught.
+- Limits stated in the README: near-duplicate detection is token
+  similarity, not meaning, so reworded paraphrases slip past, and
+  expected answers under four characters are never called leaks.
+
 ## 0.9.0 (2026-12-26)
 
 Install and first run. Until now every documented command assumed a

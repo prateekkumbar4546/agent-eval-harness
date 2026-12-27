@@ -1,6 +1,6 @@
 {
-  "total": 50,
-  "caught": 50,
+  "total": 53,
+  "caught": 53,
   "missed": [],
   "results": [
     {
@@ -300,6 +300,24 @@
     {
       "fault": "vacuous contract with no invariants",
       "mechanism": "vacuity probe",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "same prompt graded against two expected answers",
+      "mechanism": "suite hygiene audit",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "expected answer leaked into the prompt",
+      "mechanism": "suite hygiene audit",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one question counted twice as two tasks",
+      "mechanism": "suite hygiene audit",
       "caught": true,
       "error": null
     }
