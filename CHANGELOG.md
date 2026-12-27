@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.12.0 (2026-12-27)
+
+Pareto frontier analysis. A leaderboard ranks by one number and
+hides the trade: the top run may cost fifty times the runner-up for
+two points of score, and a run worse on every axis at once can still
+look respectable in a ranking. Quality, cost, and latency now get
+compared together.
+
+- `pareto` command and `summarise_pareto`: runs of the same suite
+  placed on three objectives (quality as weighted score, pass rate,
+  or mean score; total cost; latency as p95, p50, or mean). A run
+  dominates another when it is at least as good everywhere and
+  strictly better somewhere; the frontier is what nothing dominates,
+  and dominated runs are peeled into layers by repeated
+  non-dominated sorting with their dominators named. Identical twins
+  both stay on the frontier. Adjacent frontier steps, cheapest
+  first, carry quality, cost, and latency deltas, the cost ratio,
+  and incremental cost per unit of quality when quality rose; a step
+  buying speed instead shows deltas and no quality ratio.
+- Selection under constraints (`--max-cost-usd`, `--max-latency-ms`,
+  `--min-quality`, `select` in Python) filters first and ranks
+  second. `--require-frontier NAME` exits 1 when the named run is
+  dominated. Best quality, cheapest, fastest, and closest-to-ideal
+  picks are reported, the last normalised across the compared field
+  (log scale for cost and latency) and labelled as relative.
+- Optional epsilon tolerances (quality in score points, cost and
+  latency as fractions) treat small differences as ties, so a gap
+  inside run to run noise is not read as a verdict; the summary
+  names the tolerances whenever they are set. Guardrails: suite
+  name, version, task set, and task weights must match, run names
+  must be unique, corrupt outcomes (negative cost or latency, score
+  outside 0 to 1) are refused, and unpriced tasks warn that the cost
+  is a floor rather than a total. `--json` and `--markdown` forms
+  included, plus `pareto_markdown`.
+- `examples/pareto.py` works five constructed configurations by
+  hand-checkable numbers: four on the frontier, one dominated, and a
+  budget selection. The end to end demo prints the smoke frontier:
+  good alone, bad and expensive dominated by it.
+- Seeded-fault benchmark grows to 59 faults: the same answers at a
+  hundred times the cost called a frontier run, a cheaper weaker
+  run called dominated, and identical twins with one called
+  dominated must all be caught. 59 of 59 caught.
+- 416 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.11.0 (2026-12-27)
 
 Repeatability analysis. `stability` named the flaky tasks, but

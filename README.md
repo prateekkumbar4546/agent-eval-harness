@@ -87,6 +87,11 @@ gate FAILED:
 - cost rose 9900.0% ($0.0003 to $0.0292), allowed 10.0%
 - p95 latency rose 200.0% (240.0ms to 720.0ms), allowed 50.0%
 
+quality, cost, latency frontier:
+  frontier: ['good']
+  bad dominated by ['good']
+  expensive dominated by ['good']
+
 sometimes on smoke v1: 5 attempts per task, 15 tasks
   mean pass rate 0.600 (solved at least once: 15, always passed: 0, never passed: 0)
   k=1: pass@1 0.600 (weighted 0.600), pass^1 0.600 (weighted 0.600)
@@ -119,7 +124,7 @@ judge calibration against gold labels:
   careful: accuracy 0.920, kappa 0.840, verdict trustworthy_for_gating
   lenient: accuracy 0.500, kappa 0.000, verdict not_trustworthy
 
-seeded faults caught: 56/56
+seeded faults caught: 59/59
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -784,6 +789,9 @@ the table.
 - `leaderboard --inputs a.json b.json c.json` ranks runs by weighted
   score, then pass rate, then cost, as a markdown table that renders
   in pull requests.
+- `pareto --inputs a.json b.json c.json` places runs on the quality,
+  cost, and latency frontier: dominated runs named with what beats
+  them, frontier steps priced, selection under budget constraints.
 - `stability --inputs a.json b.json c.json` summarises repeated runs
   and names flaky tasks. `compare --stats` adds intervals and a
   verdict to a gate comparison.
@@ -801,6 +809,72 @@ the table.
   and the runs needed for a target interval width.
   `passk --inputs a.json b.json c.json` computes the same summary
   from saved repeated runs.
+
+## Pareto frontier: quality, cost, and latency together
+
+A leaderboard ranks by one number and hides the trade. The run at the
+top may cost fifty times the runner-up for two points of score, and a
+cheaper, slightly weaker run may be the right production choice. The
+opposite error is just as common: paying more for a run that is worse
+on every axis at once. `pareto` compares saved runs of the same suite
+on three objectives together: quality (weighted score by default,
+`--quality pass_rate` or `mean_score`), total cost, and latency (p95
+by default, `--latency p50` or `mean`). A run dominates another when
+it is at least as good on all three and strictly better on at least
+one. The frontier is what nothing dominates; everything on it is a
+real trade, and everything off it is peeled into layers by repeated
+non-dominated sorting, so depth says how far from defensible a run
+sits. Identical twins dominate neither each other nor themselves:
+both stay, because the numbers given cannot separate them.
+
+```console
+$ PYTHONPATH=src python3 examples/pareto.py
+Pareto frontier on support v3 (10 tasks, 5 runs, quality = weighted_score, latency = p95)
+  frontier, cheapest first:
+    budget: quality 0.700, cost $0.1000, latency 300.0ms
+    balanced: quality 0.850, cost $0.4000, latency 350.0ms
+    swift: quality 0.800, cost $0.6000, latency 120.0ms
+    premium: quality 0.920, cost $1.6000, latency 500.0ms
+  dominated (never the right pick on these three numbers):
+    bloated: quality 0.880, cost $2.0000, latency 900.0ms, layer 2, dominated by premium
+  frontier steps, cheapest first:
+    budget to balanced: quality +0.150, cost $+0.3000, 4.00x the cost, latency +50.0ms, $0.0200 per +0.01 quality
+    balanced to swift: quality -0.050, cost $+0.2000, 1.50x the cost, latency -230.0ms
+    swift to premium: quality +0.120, cost $+1.0000, 2.67x the cost, latency +380.0ms, $0.0833 per +0.01 quality
+  best quality: premium; cheapest: budget; fastest: swift; closest to ideal within this field: balanced
+
+under $0.50 and 400ms: ['balanced', 'budget']
+```
+
+The five reports in that example are constructed with round reported
+numbers so the arithmetic checks by hand; they are not measurements
+of any system. In real use the inputs are saved reports:
+`pareto --inputs a.json b.json c.json`, with `--json` and `--markdown`
+forms. Frontier steps are priced as they are: a step that buys speed
+instead of quality (balanced to swift above) shows its deltas and no
+quality ratio, rather than hiding behind one. Selection under
+constraints (`--max-cost-usd`, `--max-latency-ms`, `--min-quality`)
+filters first and ranks second, so a budget question gets a budget
+answer. `--require-frontier NAME` exits 1 when the named run is
+dominated, which is the CI form of "never ship a run something else
+beats everywhere".
+
+Small differences can be declared ties instead of verdicts:
+`--quality-epsilon` in score points, `--cost-epsilon-frac` and
+`--latency-epsilon-frac` as fractions. With tolerances set, a run can
+dominate while being a little worse on one axis, provided it is
+clearly better on another, and a difference inside a tolerance never
+decides dominance on its own. The summary names the tolerances
+whenever they are nonzero, because they are a judgement about what
+differences matter. Suite name, version, task set, and task weights
+must match across runs, run names must be unique, and unpriced tasks
+earn a warning: that cost is a floor, not a total, so the frontier
+place may flatter the run. In Python: `summarise_pareto`,
+`pareto_markdown`, and `select` on the summary for constraint
+questions. The closest-to-ideal pick normalises each objective across
+the compared runs (log scale for cost and latency when every value is
+positive, because ratios are how those axes are felt), so it is
+relative to the field supplied and moves when the field does.
 
 ## Suite hygiene: audit the eval before it audits the agent
 
@@ -841,7 +915,7 @@ different vocabulary slip past; the threshold is a flag
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 56 seeded faults
+faults and check they are caught. `benchmark` runs 59 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -867,18 +941,20 @@ agreeing with each other while both always pass, a vacuous
 contract, the same prompt graded against two expected answers, an
 expected answer leaked into its own prompt, one question counted
 twice as two tasks, a constant headline hiding tasks that flip every
-run, a coin-flip agent presented as repeatable, and two identical
-runs presented as proven repeatability.
+run, a coin-flip agent presented as repeatable, two identical
+runs presented as proven repeatability, the same answers at a
+hundred times the cost called a frontier run, a cheaper weaker run
+called dominated, and identical twins with one called dominated.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 56/56 caught
+seeded faults: 59/59 caught
 ```
 
-Current result: 56 of 56 caught. `benchmarks/seeded_faults.py` writes
+Current result: 59 of 59 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -932,6 +1008,13 @@ in a grader, and the benchmark names it.
   after seeing where quality dropped will look like a trend no
   matter what test is applied, because the selection happened
   outside the test.
+- The Pareto frontier is only as honest as its three inputs. One run
+  per system is one sample, so a frontier over single runs inherits
+  their noise; a quality gap inside the noise belongs in an epsilon,
+  not a verdict. Nothing here knows about objectives the reports do
+  not carry, such as safety or style. A dominated run may still be
+  the right choice for a reason outside quality, cost, and latency,
+  and then the reason should be written down next to the choice.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -942,7 +1025,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 377 tests in 4.0s
+Ran 416 tests in 4.7s
 
 OK
 ```
@@ -950,7 +1033,7 @@ OK
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
-repeatability,
+repeatability, Pareto frontier,
 leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

@@ -12,7 +12,7 @@ from agent_eval import (
     AGENTS, AgentResult, GateConfig, calibrate_judges, compare_reports,
     compare_slices, leaderboard_markdown,
     load_suite, run_sampling, run_seeded_faults, run_suite,
-    summarise_failures, summarise_repeatability,
+    summarise_failures, summarise_pareto, summarise_repeatability,
 )
 
 SUITE = Path(__file__).parent / "suites" / "smoke.json"
@@ -33,6 +33,15 @@ def main() -> None:
                    max_latency_p95_increase_frac=0.50))
     print("good vs expensive, cost and latency gated:")
     print(gate.summary())
+
+    print()
+    # Quality, cost, and latency together: good dominates both
+    # other runs, so it is the whole frontier.
+    frontier = summarise_pareto(reports)
+    print("quality, cost, latency frontier:")
+    print(f"  frontier: {[e.name for e in frontier.frontier]}")
+    for entry in frontier.dominated:
+        print(f"  {entry.name} dominated by {entry.dominated_by}")
 
     print()
     # A deterministic stand-in for a sampled agent that only gets each

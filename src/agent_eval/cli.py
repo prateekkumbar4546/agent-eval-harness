@@ -17,6 +17,7 @@
     python -m agent_eval validate --suite examples/suites/smoke.json
     python -m agent_eval audit --suite examples/suites/smoke.json
     python -m agent_eval repeatability --inputs run1.json run2.json run3.json
+    python -m agent_eval pareto --inputs a.json b.json c.json
 
 Exit codes: 0 success, 1 a gate or benchmark failed, 2 usage or input
 error. ``run`` exits 0 even when tasks fail, unless ``--fail-under``
@@ -37,6 +38,7 @@ from .failures import failures_markdown, summarise_failures
 from .hygiene import audit_suite, hygiene_markdown
 from .judge import JudgeGateThresholds, calibrate_judges, judge_markdown
 from .leaderboard import leaderboard_markdown, report_markdown
+from .pareto import pareto_markdown, summarise_pareto
 from .regression import GateConfig, compare_reports
 from .repeatability import (
     RepeatabilityThresholds,
@@ -241,6 +243,43 @@ def build_parser() -> argparse.ArgumentParser:
     repeatability.add_argument(
         "--fail-if-not-repeatable", action="store_true",
         help="exit 1 unless the verdict is repeatable")
+
+    pareto = sub.add_parser(
+        "pareto", help="quality, cost, and latency frontier across "
+                       "saved runs: which runs are dominated, and "
+                       "what each frontier step costs")
+    pareto.add_argument("--inputs", nargs="+", required=True,
+                        help="saved run reports of the same suite, "
+                             "one per system or configuration")
+    pareto.add_argument("--quality", default="weighted_score",
+                        choices=["weighted_score", "pass_rate",
+                                 "mean_score"])
+    pareto.add_argument("--latency", default="p95",
+                        choices=["p95", "p50", "mean"])
+    pareto.add_argument("--quality-epsilon", type=float, default=0.0,
+                        help="quality differences within this many "
+                             "score points count as ties")
+    pareto.add_argument("--cost-epsilon-frac", type=float, default=0.0,
+                        help="cost differences within this fraction "
+                             "count as ties")
+    pareto.add_argument("--latency-epsilon-frac", type=float,
+                        default=0.0,
+                        help="latency differences within this "
+                             "fraction count as ties")
+    pareto.add_argument("--max-cost-usd", type=float, default=None,
+                        help="selection ceiling on total cost")
+    pareto.add_argument("--max-latency-ms", type=float, default=None,
+                        help="selection ceiling on latency")
+    pareto.add_argument("--min-quality", type=float, default=None,
+                        help="selection floor on quality")
+    pareto.add_argument("--json", action="store_true",
+                        help="print JSON")
+    pareto.add_argument("--markdown", action="store_true",
+                        help="print a markdown table")
+    pareto.add_argument("--out", help="write output here instead of stdout")
+    pareto.add_argument(
+        "--require-frontier", default=None, metavar="NAME",
+        help="exit 1 unless the named run is on the frontier")
 
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
@@ -551,6 +590,48 @@ def main(argv: list[str] | None = None) -> int:
             _write_or_print(text, args.out)
             if args.fail_if_not_repeatable and not summary.repeatable:
                 return 1
+            return 0
+
+        if args.command == "pareto":
+            reports = [RunReport.load(path) for path in args.inputs]
+            summary = summarise_pareto(
+                reports, quality=args.quality, latency=args.latency,
+                quality_epsilon=args.quality_epsilon,
+                cost_epsilon_frac=args.cost_epsilon_frac,
+                latency_epsilon_frac=args.latency_epsilon_frac)
+            constrained = any(
+                value is not None for value in (
+                    args.max_cost_usd, args.max_latency_ms,
+                    args.min_quality))
+            selection = summary.select(
+                max_cost_usd=args.max_cost_usd,
+                max_latency_ms=args.max_latency_ms,
+                min_quality=args.min_quality) if constrained else None
+            if args.json:
+                payload = summary.to_dict()
+                if selection is not None:
+                    payload["selection"] = [e.name for e in selection]
+                text = json.dumps(payload, indent=2) + "\n"
+            elif args.markdown:
+                text = pareto_markdown(summary)
+                if selection is not None:
+                    names = ", ".join(e.name for e in selection) \
+                        or "(none meet the constraints)"
+                    text += f"\nSelection under constraints: {names}.\n"
+            else:
+                text = summary.summary() + "\n"
+                if selection is not None:
+                    names = ", ".join(e.name for e in selection) \
+                        or "(none meet the constraints)"
+                    text += f"  selection under constraints: {names}\n"
+            _write_or_print(text, args.out)
+            if args.require_frontier is not None:
+                # entry() raises ValueError for an unknown name,
+                # which the handler below reports as an input error.
+                if not summary.entry(args.require_frontier).frontier:
+                    print(f"{args.require_frontier} is dominated, "
+                          f"not on the frontier", file=sys.stderr)
+                    return 1
             return 0
 
         if args.command == "benchmark":

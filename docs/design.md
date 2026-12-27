@@ -242,3 +242,29 @@ verdict below a minimum evidence base, and a cap when only one
 outcome class was ever observed. Two identical runs and four
 all-pass runs both look perfect and prove little, and the verdict
 says so instead of certifying them.
+
+## Why a frontier instead of a better leaderboard
+
+A leaderboard has to collapse quality, cost, and latency into one
+order, and any fixed collapse smuggles in an exchange rate: how much
+a point of score is worth, how much a millisecond costs. Those rates
+belong to the deployment, not the harness. Dominance needs no
+exchange rate. A run that is worse or equal on all three axes and
+worse on one is the wrong pick under every exchange rate, and saying
+so is a fact, not a preference. What remains on the frontier is
+exactly the set where a preference is required, and the step pricing
+between adjacent frontier runs states the exchange rate each step
+implies, so the preference can be made with the number in view.
+
+Three choices keep the frontier honest. Identical twins both stay,
+because dropping one would invent a distinction the inputs do not
+contain. Epsilon tolerances exist because single-run quality has
+noise, and a dominance claim built on a gap inside that noise is the
+same coin toss the repeatability analysis warns about; the tolerance
+is stated in the output whenever it is used, so a reader can see
+which verdicts depend on it. And the closest-to-ideal pick is
+labelled relative to the field, with log scaling on cost and
+latency, because an absolute version would need the exchange rates
+the frontier exists to avoid. Selection under explicit constraints
+is the other honest form: the budget is stated, then quality ranks
+what fits inside it.

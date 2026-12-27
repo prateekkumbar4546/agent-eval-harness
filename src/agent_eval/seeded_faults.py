@@ -17,6 +17,7 @@ from .graders import grade
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
 from .models import AgentResult, Suite, Task, ToolCall
+from .pareto import summarise_pareto
 from .regression import GateConfig, compare_reports
 from .repeatability import summarise_repeatability
 from .runner import RunReport, TaskOutcome
@@ -419,6 +420,28 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              _pattern_report("a", "P" * 18 + "FF"),
              _pattern_report("a", "P" * 18 + "FF"),
          ]).verdict == "inconclusive_small_sample"),
+        ("same answers at a hundred times the cost called a "
+         "frontier run",
+         "Pareto frontier",
+         lambda: (lambda r: [e.name for e in r.frontier] == ["plain"]
+                  and r.entry("pricey").dominated_by == ["plain"])(
+             summarise_pareto([
+                 _report("plain", True, 1.0, 100.0),
+                 _report("pricey", True, 100.0, 300.0)]))),
+        ("cheaper weaker run called dominated",
+         "Pareto frontier",
+         lambda: sorted(e.name for e in summarise_pareto([
+             _report("cheap", False, 1.0, 100.0),
+             _report("strong", True, 10.0, 100.0)]).frontier)
+         == ["cheap", "strong"]),
+        ("identical twins, one called dominated",
+         "Pareto frontier",
+         lambda: (lambda r: sorted(e.name for e in r.frontier)
+                  == ["twin-a", "twin-b"]
+                  and not r.dominated)(
+             summarise_pareto([
+                 _report("twin-a", True, 1.0, 100.0),
+                 _report("twin-b", True, 1.0, 100.0)]))),
     ]
 
 

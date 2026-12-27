@@ -36,6 +36,7 @@ from .judge import (
 )
 from .leaderboard import leaderboard_markdown, report_markdown
 from .models import AgentInput, AgentResult, GradeResult, Suite, Task, ToolCall
+from .pareto import ParetoEntry, ParetoSummary, ParetoTradeoff, pareto_markdown, summarise_pareto
 from .regression import GateConfig, GateResult, compare_reports
 from .repeatability import (
     RepeatabilitySummary,
@@ -70,14 +71,14 @@ from .stats import (
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
     "CalibrationBin", "CategorySummary", "ClassMetrics",
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
-    "JudgeCalibrationSummary", "JudgeGateThresholds", "PriceTable",
+    "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "RepeatedSummary", "RepeatabilitySummary", "RepeatabilityThresholds", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
@@ -90,12 +91,12 @@ __all__ = [
     "HygieneFinding", "HygieneReport",
     "audit_suite", "grade", "holm_adjust", "hygiene_markdown",
     "judge_markdown",
-    "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pass_at_k",
+    "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pareto_markdown", "pass_at_k",
     "pass_pow_k", "percentile",
     "read_traces",
     "repeatability_markdown", "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite", "runs_needed",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
-    "slices_markdown", "summarise_failures", "summarise_repeatability", "summarise_sampling",
+    "slices_markdown", "summarise_failures", "summarise_pareto", "summarise_repeatability", "summarise_sampling",
     "summarise_trend", "trend_markdown",
     "validate_suite",
     "wilson_interval", "__version__",

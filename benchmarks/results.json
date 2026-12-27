@@ -1,6 +1,6 @@
 {
-  "total": 56,
-  "caught": 56,
+  "total": 59,
+  "caught": 59,
   "missed": [],
   "results": [
     {
@@ -336,6 +336,24 @@
     {
       "fault": "two identical runs presented as proven repeatability",
       "mechanism": "repeatability small-sample guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "same answers at a hundred times the cost called a frontier run",
+      "mechanism": "Pareto frontier",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "cheaper weaker run called dominated",
+      "mechanism": "Pareto frontier",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "identical twins, one called dominated",
+      "mechanism": "Pareto frontier",
       "caught": true,
       "error": null
     }
