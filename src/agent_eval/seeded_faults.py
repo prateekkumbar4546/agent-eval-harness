@@ -22,6 +22,7 @@ from .regression import GateConfig, compare_reports
 from .repeatability import summarise_repeatability
 from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
+from .sequential import PairedSPRT, sprt_paired
 from .slices import compare_slices
 from .stats import compare_statistically, summarise_repeated
 from .trend import summarise_trend
@@ -442,6 +443,25 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              summarise_pareto([
                  _report("twin-a", True, 1.0, 100.0),
                  _report("twin-b", True, 1.0, 100.0)]))),
+        ("ten straight fixes called a proven improvement",
+         "sequential test boundary",
+         lambda: (lambda t: [t.update(False, True)
+                             for _ in range(10)][-1] == "continue"
+                  and t.update(False, True) == "accept_h1")(
+             PairedSPRT())),
+        ("concordant tasks counted as sequential evidence",
+         "sequential test flip counting",
+         lambda: (lambda t: [t.update(True, True)
+                             for _ in range(200)][-1] == "continue"
+                  and t.log_likelihood_ratio == 0.0)(
+             PairedSPRT())),
+        ("decided comparison run to the end of the suite",
+         "sequential early stopping",
+         lambda: (lambda r: r.decision == "accept_h1"
+                  and r.tasks_examined == 11
+                  and r.tasks_saved == 89)(
+             sprt_paired(_pattern_report("base", "F" * 11 + "P" * 89),
+                         _pattern_report("cand", "P" * 100)))),
     ]
 
 

@@ -124,7 +124,10 @@ judge calibration against gold labels:
   careful: accuracy 0.920, kappa 0.840, verdict trustworthy_for_gating
   lenient: accuracy 0.500, kappa 0.000, verdict not_trustworthy
 
-seeded faults caught: 59/59
+bad to good, sequential test:
+  decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
+
+seeded faults caught: 62/62
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -792,6 +795,9 @@ the table.
 - `pareto --inputs a.json b.json c.json` places runs on the quality,
   cost, and latency frontier: dominated runs named with what beats
   them, frontier steps priced, selection under budget constraints.
+- `sprt --baseline a.json --candidate b.json` replays a sequential
+  probability ratio test over the pair in task order: where the
+  flips would have decided, and how many tasks an early stop saves.
 - `stability --inputs a.json b.json c.json` summarises repeated runs
   and names flaky tasks. `compare --stats` adds intervals and a
   verdict to a gate comparison.
@@ -876,6 +882,94 @@ the compared runs (log scale for cost and latency when every value is
 positive, because ratios are how those axes are felt), so it is
 relative to the field supplied and moves when the field does.
 
+## Sequential testing: stop when the flips have decided
+
+The statistical comparison above assumes the sample size was fixed
+before the data arrived. Real comparisons peek. Tasks cost money, so
+the natural move is to watch results land and stop as soon as the
+candidate looks clearly better or clearly worse. Checking a
+fixed-sample p-value after every task and stopping at the first one
+under 0.05 breaks the 0.05: in the seeded simulation in the test
+suite, that habit false-alarms about 19 percent of the time under no
+effect, not 5. The quieter failure is running all 500 tasks to
+confirm what was obvious at task 120.
+
+The sequential probability ratio test (SPRT) is built for peeking.
+It tracks a log likelihood ratio as evidence arrives and stops when
+the ratio crosses a boundary set in advance from the error rates
+you accept: alpha, the chance of declaring an effect that is not
+there, and beta, the chance of missing one of the stated size.
+Checking after every task is the design, and the error rates
+survive it.
+
+The paired form runs on flips, like McNemar. A task both runs pass
+or both fail says nothing about direction. A task that flips does.
+Let theta be the probability a flipped task flips in the direction
+of interest. The test pits theta = 0.5 (flips are a fair coin)
+against theta = theta1, default 0.65. Each flip for the direction
+adds log(1.3), about 0.262, to the ratio; each flip against adds
+log(0.7), about -0.357; concordant tasks add nothing. Accept H1 at
++2.773 and H0 at -1.558 for the default alpha 0.05 and beta 0.20,
+so eleven straight fixes decide alone, ten do not, and five
+straight breaks accept H0.
+
+```console
+$ PYTHONPATH=src python3 examples/sprt.py
+SPRT plan (improvement, theta1 0.650, alpha 0.050, beta 0.200):
+  accept H1 at log likelihood ratio >= +2.773, accept H0 at <= -1.558
+  each flip for H1 adds +0.262, each flip against adds -0.357, concordant tasks add nothing
+  a pure streak decides alone at 11 flips for H1 or 5 against
+  expected flipped tasks to a decision: 28.5 under H0, 41.7 under H1 (Wald approximation; a fixed-sample test at the same error rates needs about 67)
+  at discordance rate 0.400 that is about 71 tasks under H0 and 104 under H1, and theta1 implies a pass rate delta of +0.120 in the improvement direction
+theta1 for a 0.12 delta at that discordance: 0.650
+
+sequential test (improvement, theta1 0.650, alpha 0.050, beta 0.200): examined 59 of 120 tasks in order
+  flips: 18 candidate-only passes, 5 baseline-only passes, 36 concordant (concordant tasks carry no directional evidence)
+  log likelihood ratio +2.939, boundaries -1.558 to +2.773
+  decision: accept H1, improvement detected (flips favour the improvement direction at theta1 0.650 over a fair coin, alpha 0.050)
+  stopped early: 61 tasks not examined; run live in this order, they need not run at all
+```
+
+The example reports are constructed in a repeating block (four both
+pass, two both fail, three fixed, one broken) so the arithmetic
+checks by hand; they are not measurements. On saved runs the same
+test is `sprt --baseline base.json --candidate cand.json`, with
+`--direction regression` for a regression hunt and
+`--fail-on-accept-h1` as the CI gate form. Outcomes past the
+stopping point are not read into the result. In Python, `PairedSPRT`
+takes one outcome pair at a time so a live run can stop itself,
+`sprt_paired` replays saved reports, `plan_sprt` gives boundaries
+and expected sample sizes before any data, and `theta1_for_delta`
+converts a pass rate delta at an expected discordance rate into a
+theta1. The conversion matters: theta1 is stated in flip terms, and
+what it means in pass rate points is the discordance rate times
+(2 * theta1 - 1), so 0.65 is six points when a fifth of tasks flip
+and twelve when two fifths do.
+
+Seeded simulations in the test suite check the contract end to end:
+at theta = 0.5 the false alarm rate stays at the nominal alpha, at
+theta = 0.65 power meets the nominal 1 - beta, and the average
+decision takes materially fewer flipped tasks than the 67 a
+fixed-sample test needs at the same error rates. They also check
+the stated limit: a half-size effect, theta 0.575 against a theta1
+of 0.65, is usually missed. That is the contract working as signed.
+Detecting a smaller effect means choosing a smaller theta1 before
+the run and paying the larger sample it implies, not loosening the
+boundary after a disappointing stop.
+
+Three guardrails carry the honesty. Direction, theta1, alpha, and
+beta are fixed before outcomes are seen; choosing the direction
+after seeing which way flips lean voids alpha. Task order should
+represent the suite, shuffled or interleaved by tag, because an
+early stop measures the prefix and a suite ordered by difficulty
+front-loads one kind of task. And a cap (`--max-tasks`) that hits
+without a boundary crossing is `inconclusive`, with nominal error
+rates demoted to approximations, rather than a verdict the cap
+manufactured. Accepting H0 is likewise evidence against an effect
+of theta1 size, never proof of no effect. The test counts flips
+unweighted, so non-uniform task weights earn a warning and the
+weighted question stays with `compare --stats`.
+
 ## Suite hygiene: audit the eval before it audits the agent
 
 A pass rate is only as honest as the suite behind it. `audit` looks
@@ -915,7 +1009,7 @@ different vocabulary slip past; the threshold is a flag
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 59 seeded faults
+faults and check they are caught. `benchmark` runs 62 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -944,17 +1038,20 @@ twice as two tasks, a constant headline hiding tasks that flip every
 run, a coin-flip agent presented as repeatable, two identical
 runs presented as proven repeatability, the same answers at a
 hundred times the cost called a frontier run, a cheaper weaker run
-called dominated, and identical twins with one called dominated.
+called dominated, identical twins with one called dominated, ten
+straight fixes called a proven improvement, concordant tasks
+counted as sequential evidence, and a decided comparison run to
+the end of the suite.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 59/59 caught
+seeded faults: 62/62 caught
 ```
 
-Current result: 59 of 59 caught. `benchmarks/seeded_faults.py` writes
+Current result: 62 of 62 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1015,6 +1112,13 @@ in a grader, and the benchmark names it.
   not carry, such as safety or style. A dominated run may still be
   the right choice for a reason outside quality, cost, and latency,
   and then the reason should be written down next to the choice.
+- The sequential test assumes flips arrive as independent draws at
+  a fixed theta and that direction and theta1 were fixed before
+  outcomes were seen. Correlated flips (one outage breaking a block
+  of tasks) make it overconfident, an ordered suite makes an early
+  stop speak for the prefix, and a truncated test's error rates are
+  approximations. It also sees pass and fail only: score movement
+  inside passing or failing tasks is invisible to it.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
@@ -1025,7 +1129,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 416 tests in 4.7s
+Ran 452 tests in 5.5s
 
 OK
 ```
@@ -1033,7 +1137,7 @@ OK
 Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
-repeatability, Pareto frontier,
+repeatability, Pareto frontier, sequential testing,
 leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

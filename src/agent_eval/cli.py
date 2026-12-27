@@ -18,6 +18,7 @@
     python -m agent_eval audit --suite examples/suites/smoke.json
     python -m agent_eval repeatability --inputs run1.json run2.json run3.json
     python -m agent_eval pareto --inputs a.json b.json c.json
+    python -m agent_eval sprt --baseline base.json --candidate cand.json
 
 Exit codes: 0 success, 1 a gate or benchmark failed, 2 usage or input
 error. ``run`` exits 0 even when tasks fail, unless ``--fail-under``
@@ -48,6 +49,7 @@ from .repeatability import (
 from .runner import RunReport, run_suite
 from .sampling import run_sampling, summarise_sampling
 from .seeded_faults import run_seeded_faults
+from .sequential import plan_sprt, sprt_markdown, sprt_paired
 from .slices import compare_slices, slices_markdown
 from .stats import compare_statistically, summarise_repeated
 from .suites import SuiteError, load_suite
@@ -280,6 +282,42 @@ def build_parser() -> argparse.ArgumentParser:
     pareto.add_argument(
         "--require-frontier", default=None, metavar="NAME",
         help="exit 1 unless the named run is on the frontier")
+
+    sprt = sub.add_parser(
+        "sprt", help="sequential probability ratio test over two "
+                     "saved runs in task order: stop as soon as "
+                     "the flips decide, with error rates that "
+                     "survive peeking")
+    sprt.add_argument("--baseline", required=True)
+    sprt.add_argument("--candidate", required=True)
+    sprt.add_argument("--direction", default="improvement",
+                      choices=["improvement", "regression"],
+                      help="which way H1 points; fix this before "
+                           "looking at outcomes")
+    sprt.add_argument("--theta1", type=float, default=0.65,
+                      help="probability a flipped task flips in "
+                           "the H1 direction under H1")
+    sprt.add_argument("--alpha", type=float, default=0.05,
+                      help="probability of accepting H1 under H0")
+    sprt.add_argument("--beta", type=float, default=0.20,
+                      help="probability of accepting H0 under H1")
+    sprt.add_argument("--max-tasks", type=int, default=None,
+                      help="truncate after this many tasks; hitting "
+                           "the cap undecided is inconclusive")
+    sprt.add_argument("--discordance-rate", type=float, default=None,
+                      help="expected share of tasks that flip; "
+                           "adds the planning numbers (expected "
+                           "tasks, implied pass rate delta)")
+    sprt.add_argument("--json", action="store_true",
+                      help="print JSON")
+    sprt.add_argument("--markdown", action="store_true",
+                      help="print a markdown table")
+    sprt.add_argument("--out", help="write output here instead of stdout")
+    sprt.add_argument(
+        "--fail-on-accept-h1", action="store_true",
+        help="exit 1 when H1 is accepted (with --direction "
+             "regression, the CI form of a sequential regression "
+             "gate)")
 
     bench = sub.add_parser("benchmark", help="run the seeded-fault benchmark")
     bench.add_argument("--out", help="write benchmark JSON here")
@@ -632,6 +670,33 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{args.require_frontier} is dominated, "
                           f"not on the frontier", file=sys.stderr)
                     return 1
+            return 0
+
+        if args.command == "sprt":
+            baseline = RunReport.load(args.baseline)
+            candidate = RunReport.load(args.candidate)
+            result = sprt_paired(
+                baseline, candidate, theta1=args.theta1,
+                alpha=args.alpha, beta=args.beta,
+                direction=args.direction, max_tasks=args.max_tasks)
+            plan = plan_sprt(
+                theta1=args.theta1, alpha=args.alpha,
+                beta=args.beta, direction=args.direction,
+                discordance_rate=args.discordance_rate)
+            if args.json:
+                payload = result.to_dict()
+                payload["plan"] = plan.to_dict()
+                text = json.dumps(payload, indent=2) + "\n"
+            elif args.markdown:
+                text = sprt_markdown(result)
+            else:
+                text = result.summary() + "\n"
+                if args.discordance_rate is not None:
+                    text += plan.summary() + "\n"
+            _write_or_print(text, args.out)
+            if args.fail_on_accept_h1 \
+                    and result.decision == "accept_h1":
+                return 1
             return 0
 
         if args.command == "benchmark":

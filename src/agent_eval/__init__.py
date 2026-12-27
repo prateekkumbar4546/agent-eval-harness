@@ -58,6 +58,15 @@ from .sampling import (
     summarise_sampling,
 )
 from .seeded_faults import run_seeded_faults
+from .sequential import (
+    PairedSPRT,
+    SPRTPlan,
+    SPRTResult,
+    plan_sprt,
+    sprt_markdown,
+    sprt_paired,
+    theta1_for_delta,
+)
 from .slices import SliceComparison, SliceSummary, compare_slices, holm_adjust, slices_markdown
 from .stats import (
     RepeatedSummary,
@@ -71,7 +80,7 @@ from .stats import (
 from .suites import SuiteError, load_suite, save_suite, suite_from_dict, validate_suite
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -79,7 +88,9 @@ __all__ = [
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
-    "RepeatedSummary", "RepeatabilitySummary", "RepeatabilityThresholds", "RunReport", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
+    "PairedSPRT", "RepeatedSummary", "RepeatabilitySummary",
+    "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
+    "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall",
     "bad_agent", "calibrate_judge", "calibrate_judges",
@@ -92,12 +103,12 @@ __all__ = [
     "audit_suite", "grade", "holm_adjust", "hygiene_markdown",
     "judge_markdown",
     "leaderboard_markdown", "load_bundled_suite", "load_suite", "mcnemar_exact_p", "pareto_markdown", "pass_at_k",
-    "pass_pow_k", "percentile",
+    "pass_pow_k", "percentile", "plan_sprt",
     "read_traces",
     "repeatability_markdown", "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite", "runs_needed",
     "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
-    "slices_markdown", "summarise_failures", "summarise_pareto", "summarise_repeatability", "summarise_sampling",
+    "slices_markdown", "sprt_markdown", "sprt_paired", "summarise_failures", "summarise_pareto", "summarise_repeatability", "summarise_sampling",
     "summarise_trend", "trend_markdown",
-    "validate_suite",
+    "theta1_for_delta", "validate_suite",
     "wilson_interval", "__version__",
 ]

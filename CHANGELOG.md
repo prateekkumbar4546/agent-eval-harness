@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.13.0 (2026-12-27)
+
+Sequential testing. Fixed-sample statistics assume the sample size
+was chosen before the data arrived, but eval comparisons peek:
+tasks cost money, so results get watched as they land and the run
+stops when the candidate looks clearly better or worse. Checking a
+fixed-sample p-value after every task and stopping at the first one
+under 0.05 false-alarms far more often than 5 percent of the time
+(about 19 percent in the seeded simulation in the tests), and
+running every task to confirm an obvious difference burns budget.
+The sequential probability ratio test is built for peeking, with
+error rates that survive it.
+
+- `sprt` command, `sprt_paired` for saved runs, and `PairedSPRT`
+  for streaming one outcome pair at a time so a live run can stop
+  itself. The paired form runs on flipped tasks, like McNemar:
+  concordant tasks carry no directional evidence and add nothing.
+  H0 says flips are a fair coin (theta 0.5); H1 says a flipped task
+  flips in the direction of interest with probability theta1
+  (default 0.65, direction improvement or regression). Boundaries
+  are Wald's from alpha (default 0.05) and beta (default 0.20):
+  accept H1 at log likelihood ratio +2.773, accept H0 at -1.558, so
+  eleven straight fixes decide alone and ten do not. Examination
+  stops at the crossing; outcomes past the stop are not read into
+  the result, and tasks saved are reported. Feeding outcomes after
+  a decision is an error.
+- `plan_sprt` states the contract before any data: boundaries,
+  per-flip increments, pure streak lengths, Wald expected flipped
+  tasks to a decision under each hypothesis (28.5 under H0, 41.7
+  under H1 at the defaults, against about 67 for a fixed-sample
+  test at the same error rates), and at a stated discordance rate
+  the expected task counts and the pass rate delta theta1 implies.
+  `theta1_for_delta` converts the other way and refuses a delta at
+  or above the discordance rate, which no flip pattern can reach.
+- Guardrails in the open: direction and theta1 fixed before
+  outcomes are seen, task order should represent the suite for an
+  early stop to speak for the whole suite, a `--max-tasks` cap hit
+  without a crossing is inconclusive with nominal error rates
+  demoted to approximations, accepting H0 is evidence against a
+  theta1-size effect and not proof of no effect, and non-uniform
+  task weights warn because flips are counted unweighted. Suite
+  name, version, task set, and weights must match.
+  `--fail-on-accept-h1` is the CI gate form, `--json` and
+  `--markdown` forms included, plus `sprt_markdown`.
+- Seeded simulations check the contract: false alarm rate at the
+  nominal alpha under H0, power at the nominal 1 - beta under H1,
+  average decision materially sooner than the fixed-sample count,
+  and the stated limit that a half-size effect (theta 0.575 against
+  theta1 0.65) is usually missed. `examples/sprt.py` works a
+  constructed 120-task pair by hand-checkable numbers and stops at
+  task 59; the demo decides bad to good after 11 of 15 tasks.
+- Seeded-fault benchmark grows to 62 faults: ten straight fixes
+  called a proven improvement, concordant tasks counted as
+  sequential evidence, and a decided comparison run to the end of
+  the suite must all be caught. 62 of 62 caught.
+- 452 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.12.0 (2026-12-27)
 
 Pareto frontier analysis. A leaderboard ranks by one number and

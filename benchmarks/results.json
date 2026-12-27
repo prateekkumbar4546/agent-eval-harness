@@ -1,6 +1,6 @@
 {
-  "total": 59,
-  "caught": 59,
+  "total": 62,
+  "caught": 62,
   "missed": [],
   "results": [
     {
@@ -354,6 +354,24 @@
     {
       "fault": "identical twins, one called dominated",
       "mechanism": "Pareto frontier",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "ten straight fixes called a proven improvement",
+      "mechanism": "sequential test boundary",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "concordant tasks counted as sequential evidence",
+      "mechanism": "sequential test flip counting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "decided comparison run to the end of the suite",
+      "mechanism": "sequential early stopping",
       "caught": true,
       "error": null
     }

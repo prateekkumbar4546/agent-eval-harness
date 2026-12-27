@@ -12,7 +12,8 @@ from agent_eval import (
     AGENTS, AgentResult, GateConfig, calibrate_judges, compare_reports,
     compare_slices, leaderboard_markdown,
     load_suite, run_sampling, run_seeded_faults, run_suite,
-    summarise_failures, summarise_pareto, summarise_repeatability,
+    sprt_paired, summarise_failures, summarise_pareto,
+    summarise_repeatability,
 )
 
 SUITE = Path(__file__).parent / "suites" / "smoke.json"
@@ -96,6 +97,18 @@ def main() -> None:
     for judge in calibration.judges:
         print(f"  {judge.name}: accuracy {judge.accuracy:.3f}, "
               f"kappa {judge.kappa:.3f}, verdict {judge.verdict}")
+
+    print()
+    # Sequentially, bad to good is decided before the suite ends:
+    # eleven straight fixes cross the boundary, so a live run in
+    # this order could stop there with its error rates intact.
+    sequential = sprt_paired(reports[1], reports[0])
+    print("bad to good, sequential test:")
+    print(f"  decision {sequential.decision} after "
+          f"{sequential.tasks_examined} of "
+          f"{sequential.tasks_total} tasks "
+          f"({sequential.tasks_saved} not examined), verdict "
+          f"{sequential.verdict}")
 
     print()
     faults = run_seeded_faults()

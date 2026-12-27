@@ -268,3 +268,40 @@ latency, because an absolute version would need the exchange rates
 the frontier exists to avoid. Selection under explicit constraints
 is the other honest form: the budget is stated, then quality ranks
 what fits inside it.
+
+## Why sequential testing is a separate verdict, not a smaller gate
+
+The fixed-sample comparison answers its question at one sample size,
+chosen in advance. Eval work does not arrive that way. Tasks cost
+money and time, so whoever runs the comparison watches results land
+and wants to stop when the answer is clear. That behaviour is
+rational; the statistics have to meet it where it is. Reusing the
+fixed-sample p-value at every peek quietly multiplies the false
+alarm rate, and forbidding peeking just means the peeking happens
+without a number attached. The sequential probability ratio test
+prices the peeking in: boundaries set from alpha and beta before
+the first outcome, a log likelihood ratio updated per task, and a
+stop the moment a boundary crosses.
+
+The paired flip form was chosen over a two-proportion sequential
+test for the same reason McNemar sits beside the bootstrap. The two
+runs saw the same tasks, and that pairing is real information.
+Concordant tasks cannot speak to direction, so they add nothing to
+the ratio, which also makes the cost of the test legible: what
+matters is how often tasks flip and which way, and the planning
+numbers convert theta1 into pass rate points only through a stated
+discordance rate. A theta1 quoted without that rate is a number
+looking for its units.
+
+Three choices keep the verdict honest. Direction is part of the
+contract, fixed before outcomes, because a two-sided peek at a
+one-sided boundary is just alpha spent twice. Truncation is named
+inconclusive rather than resolved by whichever side of zero the
+ratio sits on, because a cap is a budget fact, not evidence.
+Accepting H0 is worded as evidence against a theta1-size effect,
+never as proof of no effect, because the hypotheses are simple
+against simple and everything between them is territory the test
+was not asked to map. The simulations in the test suite check both
+sides of that contract: error rates at their nominal values, and a
+half-size effect usually missed, so the limit is measured rather
+than asserted.
