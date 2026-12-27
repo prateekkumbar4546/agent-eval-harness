@@ -7,6 +7,15 @@ only.
 """
 
 from .accounting import PriceTable, percentile, summarise
+from .cache_audit import (
+    CacheAuditThresholds,
+    CacheComparison,
+    CacheRunSummary,
+    RequestCacheRecord,
+    cache_audit_markdown,
+    compare_cache_runs,
+    summarise_cache_run,
+)
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
 from .contracts import Contract, check_invariant
 from .demo import load_bundled_suite, run_demo
@@ -89,22 +98,23 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
+    "CacheAuditThresholds", "CacheComparison", "CacheRunSummary",
     "CalibrationBin", "CategorySummary", "ClassMetrics",
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
-    "PairedSPRT", "RepeatedSummary", "RepeatabilitySummary",
+    "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
     "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "bad_agent", "calibrate_judge", "calibrate_judges",
+    "bad_agent", "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
-    "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",
+    "compare_cache_runs", "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",
     "compare_slices", "compare_statistically", "empty_agent",
     "expensive_agent", "expected_calibration_error",
     "extract_number", "failures_markdown", "fleiss_kappa", "good_agent",
@@ -115,7 +125,7 @@ __all__ = [
     "pass_pow_k", "percentile", "plan_sprt",
     "read_traces",
     "repeatability_markdown", "report_markdown", "run_demo", "run_sampling", "run_seeded_faults", "run_suite", "runs_needed",
-    "save_suite", "suite_from_dict", "summarise", "summarise_repeated",
+    "save_suite", "suite_from_dict", "summarise", "summarise_cache_run", "summarise_repeated",
     "slices_markdown", "sprt_markdown", "sprt_paired", "summarise_failures", "summarise_pareto", "summarise_repeatability", "summarise_sampling",
     "summarise_trend", "trend_markdown",
     "theta1_for_delta", "validate_suite",

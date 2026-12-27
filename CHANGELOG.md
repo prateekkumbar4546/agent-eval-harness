@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.15.0 (2026-12-27)
+
+Prefix cache audit. Inference servers reuse the key-value cache
+for a shared prompt prefix, so the second run over a suite, or a
+candidate evaluated after the baseline warmed the cache, skips
+most of prefill and looks faster and cheaper for reasons that
+belong to cache state, not the model. Cost and latency accounting
+could not see that: a token total cannot tell a cold prefill from
+a cache hit. The audit makes cache state a measured input to the
+comparison.
+
+- `RequestCacheRecord` per request: prompt tokens, cached prefix
+  tokens as reported by the provider or server (`None` when
+  unreported), latency, optional time to first token.
+  `summarise_cache_run` reports the token-weighted hit rate over
+  requests with telemetry, uncached prefill tokens, cold and warm
+  counts (warm is at least half the prompt cached by default),
+  latency and TTFT medians split by stratum, and billed versus
+  cold-equivalent input cost when both cached and uncached input
+  prices are supplied. Half a price table is an error; no prices
+  means cost fields are `None`, never zero.
+- `compare_cache_runs` returns `contaminated`, `unknown`, or
+  `comparable` with reasons. Contaminated when the hit rate
+  shifted past the limit (default 0.10) in the direction that
+  explains the headline latency move and the cold stratum does
+  not confirm it, or when the headline direction reverses inside
+  both strata, which means the cold and warm mix shifted rather
+  than the speed. Unknown when cache telemetry is missing for
+  more than 5 percent of requests or a run reported none: an
+  unreported hit rate is not a zero hit rate. A shift against the
+  headline, or a cold stratum confirming the headline at a
+  similar size, stays comparable with the reasoning stated.
+- Stratified medians instead of a cache-normalised latency
+  estimate, which would need prefill and decode rates nobody
+  measured. Strata under 3 requests a side are reported as too
+  small, not summarised. `cache_audit_markdown` renders the
+  audit, and `examples/cache_audit.py` works a candidate 56
+  percent faster overall while slower inside both strata, plus a
+  matched-cache win that passes. Numbers there are constructed;
+  nothing ran a model.
+- Seeded-fault benchmark grows to 70 faults: a warm candidate
+  latency win credited to the model, slower in both cache strata
+  but faster overall, missing cache telemetry treated as a cold
+  run, and a genuine win at matched hit rates flagged. 70 of 70
+  caught.
+- 511 unit tests, standard library only, Python 3.10 and newer.
+
 ## 0.14.0 (2026-12-27)
 
 Training run contracts. Checkpoint selection by best headline

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .cache_audit import RequestCacheRecord, compare_cache_runs
 from .contracts import Contract
 from .failures import classify_failure, summarise_failures
 from .graders import grade
@@ -130,6 +131,13 @@ def _ckpt(checkpoint_id, step, primary, **kwargs):
         mixture=kwargs.pop("mixture",
                            {"web": 0.6, "code": 0.25, "math": 0.15}),
         contamination=kwargs.pop("contamination", 0.002), **kwargs)
+
+
+def _cache_records(prefix, count, cached, latency):
+    return [RequestCacheRecord(
+        request_id=f"{prefix}{i}", prompt_tokens=1000,
+        cached_tokens=cached, latency_ms=latency)
+        for i in range(count)]
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -507,6 +515,34 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              _ckpt("drifted", 1000, 0.80,
                    mixture={"web": 0.95, "code": 0.03, "math": 0.02}),
          ]).verdict == "hold"),
+        ("warm candidate latency win credited to the model",
+         "prefix cache audit hit-rate shift",
+         lambda: compare_cache_runs(
+             "base", _cache_records("b", 10, 0, 800.0),
+             "cand", _cache_records("c", 10, 900, 300.0),
+         ).verdict == "contaminated"),
+        ("slower in both cache strata, faster overall",
+         "prefix cache audit mix shift",
+         lambda: compare_cache_runs(
+             "base",
+             [*_cache_records("bc", 8, 0, 800.0),
+              *_cache_records("bw", 4, 900, 300.0)],
+             "cand",
+             [*_cache_records("cc", 4, 0, 900.0),
+              *_cache_records("cw", 8, 900, 350.0)],
+         ).verdict == "contaminated"),
+        ("missing cache telemetry treated as a cold run",
+         "prefix cache audit unknown state",
+         lambda: compare_cache_runs(
+             "base", _cache_records("b", 10, None, 800.0),
+             "cand", _cache_records("c", 10, 900, 300.0),
+         ).verdict == "unknown"),
+        ("genuine latency win at matched hit rates flagged",
+         "prefix cache audit false positive guard",
+         lambda: compare_cache_runs(
+             "base", _cache_records("b", 10, 500, 800.0),
+             "cand", _cache_records("c", 10, 520, 600.0),
+         ).verdict == "comparable"),
     ]
 
 

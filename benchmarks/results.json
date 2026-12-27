@@ -1,6 +1,6 @@
 {
-  "total": 66,
-  "caught": 66,
+  "total": 70,
+  "caught": 70,
   "missed": [],
   "results": [
     {
@@ -396,6 +396,30 @@
     {
       "fault": "data mixture drifted from the designed run",
       "mechanism": "training contract mixture drift",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "warm candidate latency win credited to the model",
+      "mechanism": "prefix cache audit hit-rate shift",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "slower in both cache strata, faster overall",
+      "mechanism": "prefix cache audit mix shift",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "missing cache telemetry treated as a cold run",
+      "mechanism": "prefix cache audit unknown state",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "genuine latency win at matched hit rates flagged",
+      "mechanism": "prefix cache audit false positive guard",
       "caught": true,
       "error": null
     }

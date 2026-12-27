@@ -305,3 +305,26 @@ was not asked to map. The simulations in the test suite check both
 sides of that contract: error rates at their nominal values, and a
 half-size effect usually missed, so the limit is measured rather
 than asserted.
+
+## Why the cache audit stratifies instead of normalising
+
+A prefix cache hit removes prefill work, so latency and billed
+input cost move with cache state as well as with the system under
+test. The tempting fix is a cache-normalised latency: model
+latency as uncached prefill tokens times a prefill rate plus
+output tokens times a decode rate, then report what each run
+would have cost cold. That estimate needs rates the caller did
+not measure, and batching, queueing, and eviction make the linear
+model wrong in exactly the loaded conditions where evals run. A
+normalised number would look precise while resting on invented
+constants, which this harness refuses elsewhere for cost.
+
+Stratification needs no constants. Cold requests got no cache
+help on either side, warm requests got it on both, so comparing
+medians inside each stratum separates mix shift from speed. The
+price is sample size: a stratum with two requests has a median
+that means little, so the audit reports it as too small instead
+of using it. And when cache telemetry is missing, the verdict is
+unknown rather than comparable, for the same reason unmeasured
+contamination fails the training contract: the unmeasured case
+is where the failure hides.

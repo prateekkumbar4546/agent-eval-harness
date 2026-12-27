@@ -31,3 +31,5 @@ jobs:
         run: PYTHONPATH=src python examples/demo.py
       - name: Training contract example
         run: PYTHONPATH=src python examples/training.py
+      - name: Prefix cache audit example
+        run: PYTHONPATH=src python examples/cache_audit.py

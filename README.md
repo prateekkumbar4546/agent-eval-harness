@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 66/66
+seeded faults caught: 70/70
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -1069,10 +1069,80 @@ Nothing here trains a model, reads a corpus, or measures overlap;
 a contamination number nobody measured stays unknown, which is
 the point of failing on it.
 
+## Prefix cache audit: when a latency win is only a warmer cache
+
+Inference servers reuse the key-value cache for a shared prompt
+prefix. The second run over the same suite, or the candidate
+evaluated after the baseline warmed the cache, skips most of
+prefill: time to first token falls, latency falls, and where
+cached input tokens are billed at a discount, cost falls too.
+None of that says the candidate is faster or cheaper. It says the
+cache was warm. The reverse buries real improvements just as
+quietly. `compare_cache_runs` makes cache state a measured input
+to the comparison instead of a hidden variable.
+
+Each request is a `RequestCacheRecord`: prompt tokens, cached
+prefix tokens as reported by the provider or server (`None` when
+nobody reported them), and latency, with optional time to first
+token. `summarise_cache_run` reports the token-weighted hit
+rate, uncached prefill tokens, cold and warm request counts,
+latency split by cold and warm strata, and, when both cached and
+uncached input prices are supplied, billed input cost next to
+the cold-equivalent cost the same prompts would have paid with
+an empty cache. Prices are never invented: without both, the
+cost fields are `None`, not zero.
+
+```python
+from agent_eval import RequestCacheRecord, compare_cache_runs
+
+audit = compare_cache_runs(
+    "baseline", baseline_records,
+    "candidate", candidate_records,
+    uncached_input_per_million=3.0,
+    cached_input_per_million=0.3,
+)
+print(audit.verdict)
+for reason in audit.reasons:
+    print("-", reason)
+```
+
+Three verdicts:
+
+- **`contaminated`.** The token-weighted hit rate shifted past
+  the limit (default 0.10) in the direction that explains the
+  headline latency move, and the cold stratum, where neither run
+  got cache help, does not confirm it. Also contaminated when
+  the headline direction reverses inside both the cold and warm
+  strata: the mix shifted, not the speed. Rerun with matched
+  cache state, or compare cold requests only.
+- **`unknown`.** Too many requests lack cache telemetry
+  (default above 5 percent), or a run reported none at all. An
+  unreported hit rate is not a zero hit rate, and the audit
+  refuses to call the comparison clean on missing data.
+- **`comparable`.** Hit rates matched, or the shift ran against
+  the headline, or the cold stratum confirms the headline at a
+  similar size despite the shift. The reasons say which checks
+  ran, so a clean verdict is an audit trail, not a shrug.
+
+Stratification is deliberate. A cache-normalised latency estimate
+would need a prefill rate, a decode rate, and batching assumptions
+the caller did not measure. Cold against cold and warm against
+warm needs none of that. A stratum with too few requests
+(default under 3 a side) is reported as too small rather than
+summarised into a median that settles nothing. A request counts
+as warm when at least half its prompt came from cache; all
+thresholds live in `CacheAuditThresholds` and are meant to be set
+before looking at which run won. `cache_audit_markdown` renders
+the table for a pull request, and `examples/cache_audit.py`
+works a candidate that looks 56 percent faster overall while
+running slower inside both strata, plus a matched-cache win the
+audit lets through. Inputs are caller measurements; nothing here
+runs a model or infers cache state from latency.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 66 seeded faults
+faults and check they are caught. `benchmark` runs 70 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1114,10 +1184,10 @@ $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 66/66 caught
+seeded faults: 70/70 caught
 ```
 
-Current result: 66 of 66 caught. `benchmarks/seeded_faults.py` writes
+Current result: 70 of 70 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1188,6 +1258,13 @@ in a grader, and the benchmark names it.
 - Tool calls and trajectories are graded as reported by the agent
   wrapper. If the wrapper misreports them, the grades are wrong in
   the same direction. Wire the wrapper to real logs where you can.
+- The prefix cache audit trusts reported cached-token counts and
+  compares medians inside cold and warm strata. It cannot see
+  cache effects the telemetry does not report, such as a shared
+  prefix that was evicted mid-run, and a warm stratum still mixes
+  half-cached prompts with fully cached ones. It flags when cache
+  state can explain a headline; it does not estimate what the
+  latency would have been with matched cache state.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1195,7 +1272,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 480 tests
+Ran 511 tests
 
 OK
 ```
@@ -1204,7 +1281,8 @@ Layout: `src/agent_eval/` holds the package (models, graders,
 contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
 repeatability, Pareto frontier, sequential testing, training
-run contracts, leaderboard, seeded faults, example agents, CLI), `examples/` the smoke suite and demos, `tests/`
+run contracts, prefix cache audit, leaderboard, seeded faults,
+example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
 
