@@ -1,6 +1,6 @@
 {
-  "total": 84,
-  "caught": 84,
+  "total": 89,
+  "caught": 89,
   "missed": [],
   "results": [
     {
@@ -504,6 +504,36 @@
     {
       "fault": "steady judge with symmetric errors flagged as biased",
       "mechanism": "judge bias false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "verbatim score collapsing under paraphrase and entity swap",
+      "mechanism": "contamination audit paired gap",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "thirty concordant items presented as proof of no contamination",
+      "mechanism": "contamination audit interval upper bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one perturbation type presented as a clean bill",
+      "mechanism": "contamination audit perturbation coverage guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "heavy two-way churn netting to zero called clean",
+      "mechanism": "contamination audit churn guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "steady model with symmetric discordance flagged",
+      "mechanism": "contamination audit false positive guard",
       "caught": true,
       "error": null
     }

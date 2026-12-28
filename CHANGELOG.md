@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.19.0 (2026-12-27)
+
+Contamination audit. A benchmark score means one thing if the
+model can solve the problem and another if it has seen the
+problem, and overlap checks need a training corpus an outside
+evaluator rarely has. The audit pairs each item as written against
+the same item under a surface change (paraphrase, entity swap,
+number change, option reorder) and judges the paired gap between
+the verbatim and perturbed pass rates, because a model that
+learned the task should survive the change and a model that
+memorised the item often does not.
+
+- `PerturbedProbe` per item: pass or fail as written and
+  perturbed, plus the perturbation applied. `audit_contamination`
+  reports the paired gap with a Newcombe interval for a paired
+  difference, discordant items split by direction with an exact
+  McNemar p-value, and per-perturbation gaps next to the headline.
+  The verdict is `memorization_signal` when the gap interval lower
+  bound exceeds the tolerance (0.05 by default),
+  `no_signal_detected` only when the upper bound clears it on at
+  least 100 items over at least two perturbation types, and
+  `unknown` in between, so thirty concordant items, a single
+  perturbation type, and heavy two-way churn netting to zero all
+  refuse a clean verdict. A gap is stated as evidence, not proof:
+  a perturbation can make items harder, and contamination that
+  taught the underlying skill leaves no gap to find.
+  `pairs_needed_for_gap_tolerance` states the planning floor (73
+  items to rule out a 0.05 gap when every item passes both ways),
+  and `contamination_markdown` renders the audit.
+- Seeded-fault benchmark grows to 89 faults: verbatim collapse
+  under perturbation, thirty concordant items as proof, one
+  perturbation type as a clean bill, two-way churn called clean,
+  and a symmetric-discordance false positive guard. 89 of 89
+  caught.
+- `examples/contamination_audit.py` works three constructed
+  models over 200 items. Numbers are constructed; nothing ran a
+  model.
+
 ## 0.18.0 (2026-12-27)
 
 Pairwise judge bias audit. Calibration measures agreement with

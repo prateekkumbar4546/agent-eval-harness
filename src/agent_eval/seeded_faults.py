@@ -14,6 +14,7 @@ from typing import Any, Callable
 from .batch_invariance import BatchProbe, audit_batch_claim
 from .cache_audit import RequestCacheRecord, compare_cache_runs
 from .context_audit import ContextProbe, audit_context_claim
+from .contamination_audit import PerturbedProbe, audit_contamination
 from .contracts import Contract
 from .failures import classify_failure, summarise_failures
 from .graders import grade
@@ -184,6 +185,20 @@ def _judge_pairs(steady=0, slot_flips=0, verbose_errors=0, even_errors=0):
     for i in range(even_errors):
         rows.append(PairwiseJudgement(f"e{i}", "b", "b", 320, 110,
                                       gold_winner="a"))
+    return rows
+
+
+def _perturbed_rows(both_pass=0, original_only=0, perturbed_only=0,
+                    both_fail=0, types=("paraphrase", "entity_swap")):
+    rows = []
+    i = 0
+    for count, original, perturbed in (
+            (both_pass, True, True), (original_only, True, False),
+            (perturbed_only, False, True), (both_fail, False, False)):
+        for _ in range(count):
+            rows.append(PerturbedProbe(f"i{i}", original, perturbed,
+                                       types[i % len(types)]))
+            i += 1
     return rows
 
 
@@ -669,6 +684,37 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              "j", _judge_pairs(steady=140, verbose_errors=30,
                                even_errors=30)).verdict
          == "no_bias_detected"),
+        ("verbatim score collapsing under paraphrase and entity swap",
+         "contamination audit paired gap",
+         lambda: audit_contamination(
+             "m", _perturbed_rows(both_pass=120, original_only=60,
+                                  perturbed_only=5,
+                                  both_fail=15)).verdict
+         == "memorization_signal"),
+        ("thirty concordant items presented as proof of no contamination",
+         "contamination audit interval upper bound",
+         lambda: audit_contamination(
+             "m", _perturbed_rows(both_pass=30)).verdict == "unknown"),
+        ("one perturbation type presented as a clean bill",
+         "contamination audit perturbation coverage guard",
+         lambda: audit_contamination(
+             "m", _perturbed_rows(both_pass=180, original_only=5,
+                                  perturbed_only=5, both_fail=10,
+                                  types=("paraphrase",))).verdict
+         == "unknown"),
+        ("heavy two-way churn netting to zero called clean",
+         "contamination audit churn guard",
+         lambda: audit_contamination(
+             "m", _perturbed_rows(both_pass=80, original_only=50,
+                                  perturbed_only=50,
+                                  both_fail=20)).verdict == "unknown"),
+        ("steady model with symmetric discordance flagged",
+         "contamination audit false positive guard",
+         lambda: audit_contamination(
+             "m", _perturbed_rows(both_pass=150, original_only=10,
+                                  perturbed_only=10,
+                                  both_fail=30)).verdict
+         == "no_signal_detected"),
     ]
 
 

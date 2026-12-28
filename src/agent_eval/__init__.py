@@ -40,6 +40,15 @@ from .context_audit import (
     probes_needed_for_floor,
     summarise_context_probes,
 )
+from .contamination_audit import (
+    ContaminationSummary,
+    ContaminationThresholds,
+    PerturbationSummary,
+    PerturbedProbe,
+    audit_contamination,
+    contamination_markdown,
+    pairs_needed_for_gap_tolerance,
+)
 from .contracts import Contract, check_invariant
 from .demo import load_bundled_suite, run_demo
 from .failures import (
@@ -129,13 +138,14 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
     "BatchClaimAudit", "BatchInvarianceSummary",
     "BatchInvarianceThresholds", "BatchProbe", "BatchSizeSummary",
     "CacheAuditThresholds", "CacheComparison", "CacheRunSummary",
+    "ContaminationSummary", "ContaminationThresholds", "PerturbationSummary", "PerturbedProbe",
     "CalibrationBin", "CategorySummary", "ClassMetrics",
     "ContextAuditSummary", "ContextAuditThresholds", "ContextCell",
     "ContextClaimAudit", "ContextLengthSummary", "ContextProbe",
@@ -148,7 +158,7 @@ __all__ = [
     "PairwiseJudgement", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "audit_batch_claim", "audit_judge_bias", "bad_agent", "batch_invariance_markdown",
+    "audit_batch_claim", "audit_contamination", "audit_judge_bias", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",
     "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
     "compare_cache_runs", "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",

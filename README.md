@@ -1322,10 +1322,64 @@ flips, and `pairs_needed_for_bias_tolerance` states that floor
 before the double-judging budget is spent. `judge_bias_markdown`
 renders the audit for a pull request.
 
+## Contamination audit: the score should survive a paraphrase
+
+A benchmark score means one thing if the model can solve the
+problem and another if it has seen the problem. Overlap checks need
+the training corpus, which an outside evaluator rarely has.
+Behaviour leaves a cheaper trace: keep the underlying problem,
+change the surface. Paraphrase the wording, swap the named
+entities, change the numbers, reorder the options. A model that
+learned the task should survive the change; a model that memorised
+the item often does not, because the answer was attached to the
+surface it saw.
+
+`audit_contamination` takes items run once as written and once
+perturbed, pass or fail on both, plus which perturbation was
+applied. The headline is the paired gap, original pass rate minus
+perturbed pass rate, with a Newcombe interval for a paired
+difference. Pairing matters: the same item sits on both sides, so
+an unpaired interval overstates the uncertainty and can hide a real
+gap. Discordant items split by direction with an exact McNemar
+p-value, and per-perturbation gaps ship next to the headline so a
+loss concentrated in one perturbation reads as what it is, which
+may be that the perturbation made items harder.
+
+The verdicts are weaker than the word contamination on purpose.
+`memorization_signal` when the gap interval lower bound exceeds
+the tolerance (0.05 by default), `no_signal_detected` only when
+the upper bound clears it on at least 100 items spread over at
+least two perturbation types, `unknown` in between. Thirty
+concordant items prove nothing, one perturbation type can never
+clear a model, and heavy two-way churn netting to zero reads
+unknown rather than clean. A gap is evidence, not proof, and no
+signal never proves a clean training set: contamination that
+taught the underlying skill leaves no gap to find.
+
+```python
+from agent_eval import PerturbedProbe, audit_contamination
+
+summary = audit_contamination("candidate-model", probes)
+print(summary.verdict, summary.gap, summary.gap_interval)
+for reason in summary.reasons:
+    print("-", reason)
+```
+
+`examples/contamination_audit.py` works three constructed models
+over 200 items: one drops from 0.900 verbatim to 0.625 perturbed
+(memorization signal, gap 0.275, interval [0.205, 0.344]), one
+churns 50 items each way and nets to zero (unknown, interval
+[-0.097, 0.097]), one is steady (no signal detected). Numbers
+there are constructed; nothing ran a model. Ruling out a gap above
+0.05 at 95 percent confidence takes 73 items even when every item
+passes both ways, and `pairs_needed_for_gap_tolerance` states that
+floor before the perturbation budget is spent.
+`contamination_markdown` renders the audit for a pull request.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 84 seeded faults
+faults and check they are caught. `benchmark` runs 89 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1371,18 +1425,22 @@ invariance at the claimed batch size flagged, a pairwise judge
 picking the first-shown answer, a steady judge whose gold errors
 favour the longer answer, thirty clean pairs presented as a proven
 unbiased judge, longer answers winning called verbosity bias
-without gold, and a steady judge with symmetric errors flagged as
-biased.
+without gold, a steady judge with symmetric errors flagged as
+biased, a verbatim score collapsing under paraphrase and entity
+swap, thirty concordant items presented as proof of no
+contamination, one perturbation type presented as a clean bill,
+heavy two-way churn netting to zero called clean, and a steady
+model with symmetric discordance flagged.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 84/84 caught
+seeded faults: 89/89 caught
 ```
 
-Current result: 84 of 84 caught. `benchmarks/seeded_faults.py` writes
+Current result: 89 of 89 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
