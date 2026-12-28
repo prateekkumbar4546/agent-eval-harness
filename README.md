@@ -1376,10 +1376,60 @@ passes both ways, and `pairs_needed_for_gap_tolerance` states that
 floor before the perturbation budget is spent.
 `contamination_markdown` renders the audit for a pull request.
 
+## Quantization audit: quality paid for speed, priced
+
+A quantized checkpoint is usually sold on a speedup and a size,
+with quality waved through as roughly unchanged. Roughly hides
+three failure shapes: the headline pass rate holds while one slice
+collapses, because quantization error is not spread evenly over
+tasks; the pass rate holds while outputs churn under exact-format
+parsers; and the benefit is imaginary, a smaller file that runs no
+faster on the target hardware.
+
+`audit_quantization` takes items paired across the reference and
+quantized checkpoints: pass or fail on both, a slice label,
+per-item latencies on the same hardware and serving settings, and
+optionally output match and the two checkpoint sizes. Quality is a
+paired drop with a Newcombe interval, judged on the headline and
+inside every slice separately, so an arithmetic collapse cannot be
+averaged away by steady chat items and a slice too thin to judge
+blocks an acceptable verdict. Benefit is a gate, not a footnote:
+acceptable requires a proven median speedup with the quantized
+side faster on a clear majority of items, or a proven size saving.
+Neither, and the verdict is `no_benefit` however clean quality
+looks, because the checkpoint carries quantization risk for no
+return. `degraded` when a drop, headline or slice, or the output
+flip rate is proven past tolerance; `unknown` in between, so thirty
+clean pairs prove nothing.
+
+```python
+from agent_eval import QuantizedProbe, audit_quantization
+
+summary = audit_quantization(
+    "fp16-reference", "int8-candidate", probes,
+    reference_bytes=16_000_000_000, quantized_bytes=8_000_000_000)
+print(summary.verdict, summary.drop, summary.median_speedup)
+for reason in summary.reasons:
+    print("-", reason)
+```
+
+`examples/quantization_audit.py` works three constructed
+checkpoints: one twice as fast and half the size with quality
+intact over 600 items (acceptable, drop interval [-0.017, 0.017]),
+one faster still whose arithmetic slice drops 0.300 while the
+headline drop reads 0.062 (degraded), and one with quality intact
+that is neither faster nor meaningfully smaller (no benefit).
+Numbers there are constructed; nothing ran or quantized a model.
+Ruling out a quality drop above 0.02 at 95 percent confidence
+takes 189 items even when every item passes on both checkpoints,
+and `pairs_needed_for_drop_tolerance` states that floor before the
+eval budget is spent. `quantization_markdown` renders the audit
+for a pull request.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 89 seeded faults
+faults and check they are caught. `benchmark` runs 94 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1429,18 +1479,23 @@ without gold, a steady judge with symmetric errors flagged as
 biased, a verbatim score collapsing under paraphrase and entity
 swap, thirty concordant items presented as proof of no
 contamination, one perturbation type presented as a clean bill,
-heavy two-way churn netting to zero called clean, and a steady
-model with symmetric discordance flagged.
+heavy two-way churn netting to zero called clean, a steady
+model with symmetric discordance flagged, a slice collapse hidden
+by a steady headline after quantization, a quantized checkpoint
+neither faster nor smaller, thirty clean pairs presented as a
+proven safe quantization, a pass rate held while every output
+changed after quantization, and a steady faster quantized
+checkpoint flagged.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 89/89 caught
+seeded faults: 94/94 caught
 ```
 
-Current result: 89 of 89 caught. `benchmarks/seeded_faults.py` writes
+Current result: 94 of 94 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 

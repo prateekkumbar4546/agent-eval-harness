@@ -86,6 +86,15 @@ from .judge import (
 from .leaderboard import leaderboard_markdown, report_markdown
 from .models import AgentInput, AgentResult, GradeResult, Suite, Task, ToolCall
 from .pareto import ParetoEntry, ParetoSummary, ParetoTradeoff, pareto_markdown, summarise_pareto
+from .quantization_audit import (
+    QuantizationSliceSummary,
+    QuantizationSummary,
+    QuantizationThresholds,
+    QuantizedProbe,
+    audit_quantization,
+    pairs_needed_for_drop_tolerance,
+    quantization_markdown,
+)
 from .regression import GateConfig, GateResult, compare_reports
 from .repeatability import (
     RepeatabilitySummary,
@@ -138,7 +147,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -155,10 +164,12 @@ __all__ = [
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
-    "PairwiseJudgement", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
+    "PairwiseJudgement", "QuantizationSliceSummary", "QuantizationSummary",
+    "QuantizationThresholds", "QuantizedProbe", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "audit_batch_claim", "audit_contamination", "audit_judge_bias", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",
+    "audit_batch_claim", "audit_contamination", "audit_judge_bias", "audit_quantization",
+    "pairs_needed_for_drop_tolerance", "quantization_markdown", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",
     "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",
     "compare_cache_runs", "compare_reports", "evaluate_training_run", "mixture_drift", "training_markdown",

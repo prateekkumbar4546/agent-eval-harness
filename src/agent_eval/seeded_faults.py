@@ -23,6 +23,7 @@ from .judge import calibrate_judge, calibrate_judges
 from .judge_bias import PairwiseJudgement, audit_judge_bias
 from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
+from .quantization_audit import QuantizedProbe, audit_quantization
 from .regression import GateConfig, compare_reports
 from .repeatability import summarise_repeatability
 from .runner import RunReport, TaskOutcome
@@ -199,6 +200,22 @@ def _perturbed_rows(both_pass=0, original_only=0, perturbed_only=0,
             rows.append(PerturbedProbe(f"i{i}", original, perturbed,
                                        types[i % len(types)]))
             i += 1
+    return rows
+
+
+def _quantized_rows(spec, ref_ms=100.0, quant_ms=50.0,
+                    output_match=True):
+    rows = []
+    i = 0
+    for slice_name, both_pass, ref_only, quant_only, both_fail in spec:
+        for count, ref, quant in (
+                (both_pass, True, True), (ref_only, True, False),
+                (quant_only, False, True), (both_fail, False, False)):
+            for _ in range(count):
+                rows.append(QuantizedProbe(
+                    f"i{i}", slice_name, ref, quant, ref_ms, quant_ms,
+                    output_match))
+                i += 1
     return rows
 
 
@@ -715,6 +732,46 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
                                   perturbed_only=10,
                                   both_fail=30)).verdict
          == "no_signal_detected"),
+        ("slice collapse hidden by a steady headline after quantization",
+         "quantization audit per-slice drop",
+         lambda: audit_quantization(
+             "fp16", "int4",
+             _quantized_rows([("arithmetic", 65, 30, 0, 5),
+                              ("code", 200, 0, 0, 0),
+                              ("chat", 95, 0, 5, 0)])).verdict
+         == "degraded"),
+        ("quantized checkpoint neither faster nor smaller",
+         "quantization audit benefit gate",
+         lambda: audit_quantization(
+             "fp16", "int8",
+             _quantized_rows([("arithmetic", 270, 6, 6, 18),
+                              ("code", 270, 6, 6, 18)],
+                             quant_ms=100.0),
+             reference_bytes=16000, quantized_bytes=15000).verdict
+         == "no_benefit"),
+        ("thirty clean pairs presented as a proven safe quantization",
+         "quantization audit interval upper bound",
+         lambda: audit_quantization(
+             "fp16", "int8",
+             _quantized_rows([("arithmetic", 15, 0, 0, 0),
+                              ("code", 15, 0, 0, 0)])).verdict
+         == "unknown"),
+        ("pass rate held while every output changed after quantization",
+         "quantization audit output flip rate",
+         lambda: audit_quantization(
+             "fp16", "int8",
+             _quantized_rows([("arithmetic", 270, 6, 6, 18),
+                              ("code", 270, 6, 6, 18)],
+                             output_match=False)).verdict
+         == "degraded"),
+        ("steady faster quantized checkpoint flagged",
+         "quantization audit false positive guard",
+         lambda: audit_quantization(
+             "fp16", "int8",
+             _quantized_rows([("arithmetic", 270, 6, 6, 18),
+                              ("code", 270, 6, 6, 18)]),
+             reference_bytes=16000, quantized_bytes=8000).verdict
+         == "acceptable"),
     ]
 
 

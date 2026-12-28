@@ -1,6 +1,6 @@
 {
-  "total": 89,
-  "caught": 89,
+  "total": 94,
+  "caught": 94,
   "missed": [],
   "results": [
     {
@@ -534,6 +534,36 @@
     {
       "fault": "steady model with symmetric discordance flagged",
       "mechanism": "contamination audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "slice collapse hidden by a steady headline after quantization",
+      "mechanism": "quantization audit per-slice drop",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "quantized checkpoint neither faster nor smaller",
+      "mechanism": "quantization audit benefit gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "thirty clean pairs presented as a proven safe quantization",
+      "mechanism": "quantization audit interval upper bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "pass rate held while every output changed after quantization",
+      "mechanism": "quantization audit output flip rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "steady faster quantized checkpoint flagged",
+      "mechanism": "quantization audit false positive guard",
       "caught": true,
       "error": null
     }

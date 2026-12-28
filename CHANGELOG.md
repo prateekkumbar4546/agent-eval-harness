@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.20.0 (2026-12-27)
+
+Quantization audit. A quantized checkpoint is usually sold on a
+speedup and a size, with quality waved through as roughly
+unchanged. Roughly hides a slice collapse averaged away by the
+headline, output churn under a held pass rate, and a benefit that
+does not exist on the target hardware. The audit pairs items
+across the reference and quantized checkpoints and prices the
+quality drop against the proven benefit.
+
+- `QuantizedProbe` per item: pass or fail on both checkpoints, a
+  slice label, per-item latencies on both sides, and optional
+  output match. `audit_quantization` reports the paired quality
+  drop with a Newcombe interval on the headline and inside every
+  slice, discordant items split by direction with an exact
+  McNemar p-value, median and geometric mean speedup with the
+  faster share and its interval, p95 latencies, checkpoint size
+  saving, and the output flip rate when measured. The verdict is
+  `acceptable` only when the drop interval upper bound clears the
+  tolerance (0.02 by default) overall and per slice (0.05), on at
+  least 100 items over at least two slices with no thin slice,
+  and at least one benefit is proven: median speedup at least
+  1.10x with the quantized side faster on a clear majority, or a
+  size saving of at least 0.25. `degraded` when a headline or
+  slice drop, or the output flip rate, is proven past tolerance;
+  `no_benefit` when neither benefit is proven; `unknown` in
+  between, so thirty clean pairs, one slice, a thin slice, and
+  heavy two-way churn all refuse an acceptable verdict.
+  `pairs_needed_for_drop_tolerance` states the planning floor
+  (189 items to rule out a 0.02 drop when every item passes on
+  both checkpoints), and `quantization_markdown` renders the
+  audit.
+- Seeded-fault benchmark grows to 94 faults: slice collapse hidden
+  by a steady headline, neither faster nor smaller, thirty clean
+  pairs as proof, pass rate held while every output changed, and
+  a steady faster checkpoint false positive guard. 94 of 94
+  caught.
+- `examples/quantization_audit.py` works three constructed
+  checkpoints. Numbers are constructed; nothing ran or quantized
+  a model.
+
 ## 0.19.0 (2026-12-27)
 
 Contamination audit. A benchmark score means one thing if the
