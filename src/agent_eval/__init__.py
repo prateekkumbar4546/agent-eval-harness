@@ -105,6 +105,16 @@ from .quantization_audit import (
     quantization_markdown,
 )
 from .regression import GateConfig, GateResult, compare_reports
+from .resume_audit import (
+    CheckpointState,
+    ResumeCheck,
+    ResumeConfig,
+    ResumeSummary,
+    ResumeThresholds,
+    audit_resume,
+    config_drift,
+    resume_markdown,
+)
 from .repeatability import (
     RepeatabilitySummary,
     RepeatabilityThresholds,
@@ -168,7 +178,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.22.0"
+__version__ = "0.23.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -181,6 +191,7 @@ __all__ = [
     "ContextClaimAudit", "ContextLengthSummary", "ContextProbe",
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "GradientStep", "GradientSummary", "GradientThresholds", "SpikeEpisode", "JudgeBiasSummary",
+    "CheckpointState", "ResumeCheck", "ResumeConfig", "ResumeSummary", "ResumeThresholds",
     "JudgeBiasThresholds", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
@@ -191,6 +202,7 @@ __all__ = [
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
     "audit_batch_claim", "audit_contamination", "audit_gradient_norms", "gradient_markdown", "steps_needed_for_spike_rate", "audit_judge_bias", "audit_quantization", "audit_speculative",
+    "audit_resume", "config_drift", "resume_markdown",
     "best_draft_length", "expected_tokens_per_step", "implied_acceptance_probability",
     "pairs_needed_for_divergence_tolerance", "speculative_markdown",
     "pairs_needed_for_drop_tolerance", "quantization_markdown", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",

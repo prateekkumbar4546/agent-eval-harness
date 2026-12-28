@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.23.0 (2026-12-28)
+
+Checkpoint resume equivalence audit. A resumed run is usually
+declared equivalent to the uninterrupted run because the
+weights loaded and the loss curve looks continuous, and both
+hide the state that decides the next update: optimiser buffers,
+the step count bias correction divides by, scheduler position,
+generator state, data cursor, and scaler scale. Each has a
+standard silent failure, from a fresh optimiser zeroing the
+buffers to a config edited between checkpoint and resume.
+
+- `CheckpointState` snapshots the checkpoint metadata and the
+  state captured immediately after restore, before any further
+  optimiser step: step, epoch, and data cursor, optimiser step
+  count, momentum and variance buffer counts and norms,
+  scheduler step and current learning rate, generator, weights,
+  and EMA hashes, scaler scale, and batches per epoch, under a
+  `ResumeConfig` carrying peak learning rate, weight decay,
+  warmup and total steps, batch size, accumulation, optimiser
+  family, and mixed precision. `audit_resume` treats
+  equivalence as a conjunction: every check must pass, a
+  measured mismatch is `not_equivalent`, and unmeasured state
+  is `unknown`, never equivalent. Buffer counts alone do not
+  clear the optimiser, because present but zeroed buffers pass
+  a count check, so buffer norms are compared where reported,
+  and expected counts follow the optimiser family, so plain
+  SGD needs no buffers and Adam needs both kinds per tensor.
+- The checkpoint is cross-checked against itself: the data
+  cursor must agree with the step count at the recorded
+  accumulation and batches per epoch, the cursor must sit
+  inside the epoch, and the scheduler position cannot exceed
+  the batches consumed, so faithfully restoring an inconsistent
+  checkpoint still fails. A rewound or skipped cursor reports
+  how many batches replay or vanish. Config drift in learning
+  rate, weight decay, warmup, total steps, batch size,
+  accumulation, optimiser, or mixed precision fails as silent
+  drift; a change named through `declared_changes` is reported
+  as declared and still breaks equivalence, and unknown
+  declared field names are refused. `config_drift` exposes the
+  field level comparison, and `resume_markdown` renders the
+  audit.
+- Seeded-fault benchmark grows to 110 faults: weights resumed
+  with a fresh optimiser, a scheduler restarted at warmup, a
+  generator reseeded on resume, a learning rate edited between
+  checkpoint and resume, a data cursor rewound to the epoch
+  start, and a clean resume false positive guard. 110 of 110
+  caught.
+- `examples/resume_audit.py` works three constructed resumes
+  from one checkpoint. Numbers are constructed; nothing
+  trained a model or read a checkpoint file. The audit judges
+  caller telemetry, and buffer norms are a summary two
+  different tensors can share.
+
 ## 0.22.0 (2026-12-28)
 
 Gradient norm spike audit. A training run is usually declared

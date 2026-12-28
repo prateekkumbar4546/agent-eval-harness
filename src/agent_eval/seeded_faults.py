@@ -26,6 +26,7 @@ from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
 from .quantization_audit import QuantizedProbe, audit_quantization
 from .regression import GateConfig, compare_reports
+from .resume_audit import CheckpointState, ResumeConfig, audit_resume
 from .repeatability import summarise_repeatability
 from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
@@ -257,6 +258,24 @@ def _gradient_rows(n=1000, spike_step=None, spike_norm=8.0,
                            and i > spike_step) else 2.0,
             i < int(n * clipped_share)))
     return rows
+
+
+def _resume_state(**overrides):
+    values = dict(
+        step=5250, epoch=10, data_cursor=500,
+        config=ResumeConfig(
+            learning_rate=3e-4, weight_decay=0.1, warmup_steps=500,
+            total_steps=20000, batch_size=64, accumulation_steps=2,
+            optimizer="adamw", mixed_precision=True),
+        optimizer_step=5250, parameter_tensors=200,
+        momentum_buffers=200, variance_buffers=200,
+        momentum_norm=12.5, variance_norm=0.75,
+        scheduler_step=5250, current_lr=1.8e-4,
+        rng_state_hash="rng-abc", weights_hash="weights-abc",
+        ema_hash="ema-abc", grad_scaler_scale=1024.0,
+        batches_per_epoch=1000)
+    values.update(overrides)
+    return CheckpointState(**values)
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -876,6 +895,53 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          "gradient audit false positive guard",
          lambda: audit_gradient_norms(
              "run", _gradient_rows()).verdict == "stable"),
+        ("weights resumed with a fresh optimiser called "
+         "equivalent",
+         "resume audit optimiser buffers and step count",
+         lambda: audit_resume(
+             "run", _resume_state(),
+             _resume_state(optimizer_step=0, momentum_buffers=0,
+                           variance_buffers=0, momentum_norm=0.0,
+                           variance_norm=0.0)).verdict
+         == "not_equivalent"),
+        ("scheduler restarted at warmup on resume called "
+         "equivalent",
+         "resume audit scheduler position",
+         lambda: audit_resume(
+             "run", _resume_state(),
+             _resume_state(scheduler_step=0,
+                           current_lr=6e-7)).verdict
+         == "not_equivalent"),
+        ("generator reseeded on resume called equivalent",
+         "resume audit generator state",
+         lambda: audit_resume(
+             "run", _resume_state(),
+             _resume_state(rng_state_hash="rng-fresh")).verdict
+         == "not_equivalent"),
+        ("learning rate edited between checkpoint and resume "
+         "called equivalent",
+         "resume audit silent config drift",
+         lambda: audit_resume(
+             "run", _resume_state(),
+             _resume_state(config=ResumeConfig(
+                 learning_rate=2e-4, weight_decay=0.1,
+                 warmup_steps=500, total_steps=20000,
+                 batch_size=64, accumulation_steps=2,
+                 optimizer="adamw",
+                 mixed_precision=True))).verdict
+         == "not_equivalent"),
+        ("data cursor rewound to the epoch start on resume "
+         "called equivalent",
+         "resume audit data position",
+         lambda: audit_resume(
+             "run", _resume_state(),
+             _resume_state(data_cursor=0)).verdict
+         == "not_equivalent"),
+        ("clean resume flagged as not equivalent",
+         "resume audit false positive guard",
+         lambda: audit_resume(
+             "run", _resume_state(), _resume_state()).verdict
+         == "equivalent"),
     ]
 
 

@@ -1561,10 +1561,87 @@ steps only, so a spike between logging intervals is invisible,
 and a data phase boundary inside a recovery window can look
 like damage; audit phase segments separately.
 
+## Checkpoint resume audit: resumed means continued
+
+A resumed training run is usually declared equivalent to the run
+that never stopped because the weights loaded and the loss curve
+looks continuous. Weights are the easy part. The state that
+decides the next update is mostly invisible: Adam momentum and
+variance buffers, the optimiser step count bias correction
+divides by, the scheduler position, the generator state behind
+dropout and shuffling, the data cursor inside the epoch, and the
+gradient scaler scale. Each has a standard silent failure.
+Weights loaded with a fresh optimiser zero the buffers and reset
+bias correction, so the first resumed steps are far larger than
+the schedule intends. A scheduler rebuilt from the config
+restarts warmup. A reseeded generator repeats dropout masks and
+shuffle order. A data loader restarted at the epoch boundary
+replays or skips batches, quietly changing how many times each
+example trained. A scaler reset to its initial scale invites the
+overflow it had already learned to avoid. And a config edited
+between checkpoint and resume, a learning rate, weight decay, or
+warmup length changed in a file nobody diffed, makes the resumed
+run a different run still reporting the old step count.
+
+`audit_resume` compares the checkpoint metadata as saved with
+the state captured immediately after restore, before any further
+optimiser step. Equivalence is a conjunction, not a score: step
+position, weights and EMA hashes, optimiser buffers and step
+count, scheduler position and current learning rate, generator
+state, data position, scaler scale, and config must all match.
+Buffer counts alone do not clear the optimiser, because buffers
+present but zeroed pass a count check and still reset the
+update, so buffer norms are compared where reported. State that
+was not measured reads `unknown`, never equivalent, because an
+unlogged buffer is exactly where a silent reset hides. The
+checkpoint itself is cross-checked too: a data cursor that
+disagrees with the step count, or a scheduler position past the
+batches consumed, fails even when the resume restored it
+faithfully.
+
+```python
+from agent_eval import CheckpointState, ResumeConfig, audit_resume
+
+config = ResumeConfig(learning_rate=3e-4, weight_decay=0.1,
+                      warmup_steps=500, total_steps=20000,
+                      batch_size=64, accumulation_steps=2,
+                      optimizer="adamw", mixed_precision=True)
+checkpoint = CheckpointState(step=5250, epoch=10, data_cursor=500,
+                             config=config, ...)
+resumed = CheckpointState(step=5250, epoch=10, data_cursor=500,
+                          config=resume_config, ...)
+summary = audit_resume("pretrain-run", checkpoint, resumed)
+print(summary.verdict, summary.drifted_fields)
+for check in summary.checks:
+    print(check.name, check.status, check.detail)
+```
+
+A config change declared up front through `declared_changes`
+is reported as declared rather than silent, and still breaks
+equivalence, because a branch from a checkpoint is not the
+uninterrupted run however honest the branch is. Unknown
+declared field names are refused, since a mistyped declaration
+that declares nothing is the failure the audit exists to catch.
+`config_drift` exposes the field level comparison on its own,
+and `resume_markdown` renders the audit for a pull request.
+
+`examples/resume_audit.py` works three constructed resumes from
+one checkpoint at step 5250: a clean restore (equivalent), the
+weights loaded with a fresh optimiser (not equivalent, buffers
+and step count reset), and a restore under an edited config
+with the cursor rewound (not equivalent, 500 batches replay at
+an undeclared learning rate). Numbers there are constructed;
+nothing trained a model or read a checkpoint file. The audit
+judges caller telemetry, so a hash or count recorded wrong
+audits wrong, and buffer norms are a summary two different
+tensors can share. The cursor arithmetic assumes a checkpoint
+on an optimiser step boundary with fixed accumulation and
+batches per epoch.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 104 seeded faults
+faults and check they are caught. `benchmark` runs 110 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1628,18 +1705,22 @@ traffic, steady lossless faster speculation flagged, a gradient
 spike whose loss never heals called stable, eighty clean logged
 steps presented as proven stable training, a severe unclipped
 gradient spike excused by a recovered loss, the clip bound
-setting the step size on half a run, and a steady training log
-flagged as unstable.
+setting the step size on half a run, a steady training log
+flagged as unstable, weights resumed with a fresh optimiser
+called equivalent, a scheduler restarted at warmup on resume, a
+generator reseeded on resume, a learning rate edited between
+checkpoint and resume, a data cursor rewound to the epoch start
+on resume, and a clean resume flagged as not equivalent.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 104/104 caught
+seeded faults: 110/110 caught
 ```
 
-Current result: 104 of 104 caught. `benchmarks/seeded_faults.py` writes
+Current result: 110 of 110 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1761,6 +1842,15 @@ in a grader, and the benchmark names it.
   the conservative read. Loss elevation is relative to the
   pre-episode median, so a curriculum or data phase change
   inside the recovery window can look like damage.
+- The checkpoint resume audit judges caller telemetry, not
+  checkpoint files, so a hash or count recorded wrong audits
+  wrong. Hash equality proves the recorded state matches, not
+  that every random stream and worker seed was captured in the
+  hash, and buffer norms are a summary two different tensors
+  can share. The data cursor arithmetic assumes a checkpoint
+  on an optimiser step boundary with fixed accumulation and
+  batches per epoch; variable batch sizes and mid-accumulation
+  checkpoints need the cursor interpreted by the caller.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1768,7 +1858,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 689 tests
+Ran 736 tests
 
 OK
 ```
@@ -1780,7 +1870,7 @@ repeatability, Pareto frontier, sequential testing, training
 run contracts, prefix cache audit, effective context audit,
 batch invariance audit, judge bias audit, contamination audit,
 quantization audit, speculative decoding audit, gradient
-norm audit, leaderboard, seeded faults,
+norm audit, checkpoint resume audit, leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

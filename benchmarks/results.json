@@ -1,6 +1,6 @@
 {
-  "total": 104,
-  "caught": 104,
+  "total": 110,
+  "caught": 110,
   "missed": [],
   "results": [
     {
@@ -624,6 +624,42 @@
     {
       "fault": "steady training log flagged as unstable",
       "mechanism": "gradient audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "weights resumed with a fresh optimiser called equivalent",
+      "mechanism": "resume audit optimiser buffers and step count",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "scheduler restarted at warmup on resume called equivalent",
+      "mechanism": "resume audit scheduler position",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "generator reseeded on resume called equivalent",
+      "mechanism": "resume audit generator state",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "learning rate edited between checkpoint and resume called equivalent",
+      "mechanism": "resume audit silent config drift",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "data cursor rewound to the epoch start on resume called equivalent",
+      "mechanism": "resume audit data position",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean resume flagged as not equivalent",
+      "mechanism": "resume audit false positive guard",
       "caught": true,
       "error": null
     }
