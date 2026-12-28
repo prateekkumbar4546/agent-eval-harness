@@ -1426,10 +1426,78 @@ and `pairs_needed_for_drop_tolerance` states that floor before the
 eval budget is spent. `quantization_markdown` renders the audit
 for a pull request.
 
+## Speculative decoding audit: lossless and faster, both proven
+
+Speculative decoding makes a stronger claim than most serving
+optimisations: a draft model proposes tokens, the target verifies
+them, and the acceptance rule preserves the target distribution,
+so the speedup is meant to be free. In exact arithmetic with a
+correct implementation it is. Serving stacks are neither. A wrong
+acceptance ratio, a bonus token dropped or duplicated, draft
+key-value state that survives a rejection it should have rolled
+back, or a tree attention mask that lets a draft token attend to
+a sibling all break the claim quietly, and the pass rate is the
+last place it shows, because most rewritten outputs still pass
+the grader.
+
+`audit_speculative` judges the claim itself on greedy runs, where
+the speculative output should match target-only output item for
+item. Divergence rate is the primary signal, with a Wilson
+interval against a 0.01 tolerance, and output match must be
+measured on every item before a lossless verdict is possible:
+unmeasured divergence is where a broken acceptance rule hides, so
+it reads `unknown`, never clean. The paired quality drop is
+judged on the headline and inside every slice, and speed is a
+gate, not a corollary of acceptance: a draft accepted often can
+still lose once draft cost and rejected tokens are paid for, and
+acceptance is rarely even across traffic, so a slice proven
+slower under speculation returns `mixed` however good the
+headline speedup looks. That slice should be routed around the
+draft, and averaging it away hides the routing decision.
+
+```python
+from agent_eval import SpeculativeProbe, audit_speculative
+
+summary = audit_speculative("target-only", "draft-4", probes)
+print(summary.verdict, summary.divergence_rate,
+      summary.acceptance_rate, summary.median_speedup)
+for reason in summary.reasons:
+    print("-", reason)
+```
+
+One number here is routinely misread. Accepted over proposed is
+not the per-token acceptance probability, because a draft
+truncates at its first rejection: at draft length four and a
+per-token probability of 0.75, the raw rate reads about 0.51.
+The summary reports the implied per-token probability solved
+from accepted tokens per verification step, and the planning
+helpers take that probability. `expected_tokens_per_step` is the
+textbook expectation under independent acceptance, and
+`best_draft_length` prices draft length against the cost of a
+draft step relative to a target step; sometimes the honest
+answer is zero, do not speculate. Ruling out a divergence rate
+above 0.01 at 95 percent confidence takes 381 items even when
+every output matches, and
+`pairs_needed_for_divergence_tolerance` states that floor before
+the eval budget is spent.
+
+`examples/speculative_audit.py` works three constructed setups:
+one matching target-only on every item at 1.82x median speedup
+(lossless and faster, divergence interval [0.000, 0.006]), one
+faster still with an identical pass rate whose outputs diverge
+on 8 percent of items (diverged), and one whose headline speedup
+is built on chat traffic while its code slice accepts 0.200 of
+draft tokens and runs slower than target-only (mixed). Numbers
+there are constructed; nothing ran a model or drafted a token.
+`speculative_markdown` renders the audit for a pull request. The
+audit covers the greedy claim only: under sampling, speculative
+decoding preserves a distribution rather than a text, and that
+needs a distributional test this harness does not attempt.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 94 seeded faults
+faults and check they are caught. `benchmark` runs 99 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1484,18 +1552,22 @@ model with symmetric discordance flagged, a slice collapse hidden
 by a steady headline after quantization, a quantized checkpoint
 neither faster nor smaller, thirty clean pairs presented as a
 proven safe quantization, a pass rate held while every output
-changed after quantization, and a steady faster quantized
-checkpoint flagged.
+changed after quantization, a steady faster quantized
+checkpoint flagged, speculative outputs diverging under a steady
+pass rate, thirty matching items presented as proven lossless
+speculation, high draft acceptance with no speedup called a
+benefit, a code slice slower under speculation hidden by chat
+traffic, and steady lossless faster speculation flagged.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 94/94 caught
+seeded faults: 99/99 caught
 ```
 
-Current result: 94 of 94 caught. `benchmarks/seeded_faults.py` writes
+Current result: 99 of 99 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1598,6 +1670,16 @@ in a grader, and the benchmark names it.
   length turns the verbosity check into agreement with a
   length-loving gold. Pairs chosen for double judging may not
   resemble the pairs the judge gates in production.
+- The speculative decoding audit covers the greedy claim only.
+  Under sampling, correct speculative decoding preserves the
+  target distribution rather than the target text, so item level
+  divergence proves nothing there and a distributional test
+  would be needed. Acceptance tokens inside one item are
+  correlated, so the acceptance interval reads narrower than the
+  evidence deserves and is a diagnostic rather than a gate. A
+  speedup proven at batch one can also vanish at production
+  batch sizes, where verification becomes compute bound and the
+  draft stops being nearly free.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1605,7 +1687,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 591 tests
+Ran 650 tests
 
 OK
 ```
@@ -1615,7 +1697,8 @@ contracts, runner, accounting, regression, stats, sampling,
 failures, slices, trend, judge calibration, suite hygiene,
 repeatability, Pareto frontier, sequential testing, training
 run contracts, prefix cache audit, effective context audit,
-batch invariance audit, judge bias audit,
+batch invariance audit, judge bias audit, contamination audit,
+quantization audit, speculative decoding audit,
 leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its

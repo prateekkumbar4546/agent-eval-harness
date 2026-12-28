@@ -374,3 +374,33 @@ flips. Reporting variant there would blame the serving stack for
 sampling, and reporting invariant would be worse. Unknown, with the
 reason stated, is the only honest reading, and the fix is a greedy
 probe run rather than a looser tolerance.
+
+## Why the speculative audit judges output text, not only outcomes
+
+Speculative decoding claims exactness, not approximate quality.
+Under greedy decoding a correct implementation returns the
+target-only text, so divergence is a direct measurement of the
+claim, while the pass rate is a projection through a grader that
+most rewrites survive. Judging outcomes alone would certify the
+setup whose acceptance rule is broken in a way that happens not
+to cross grader boundaries on this suite, which is precisely the
+failure that later shows up on traffic the suite does not cover.
+Requiring output match on every item before a lossless verdict
+is the same refusal as elsewhere in this harness: the unmeasured
+case is where the failure hides, and a partially measured
+divergence rate can be made to read anything by choosing which
+items to measure.
+
+The per-slice speedup gate exists because acceptance is a
+property of the traffic, not only of the draft model. A headline
+speedup over a chat-heavy suite is a statement about that mix,
+and it reverses when code or math traffic grows. Reporting the
+slower slice as `mixed` rather than folding it into the median
+keeps the routing decision visible: send that slice around the
+draft, or shorten its draft, instead of discovering the reversal
+after a traffic shift. And the implied acceptance probability is
+reported next to the raw rate because the two are confused
+constantly in serving dashboards: accepted over proposed
+understates the per-token probability by construction, and draft
+length arithmetic fed the raw rate systematically undervalues
+the draft.

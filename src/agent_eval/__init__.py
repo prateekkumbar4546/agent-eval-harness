@@ -126,6 +126,18 @@ from .sequential import (
     theta1_for_delta,
 )
 from .slices import SliceComparison, SliceSummary, compare_slices, holm_adjust, slices_markdown
+from .speculative_audit import (
+    SpeculativeProbe,
+    SpeculativeSliceSummary,
+    SpeculativeSummary,
+    SpeculativeThresholds,
+    audit_speculative,
+    best_draft_length,
+    expected_tokens_per_step,
+    implied_acceptance_probability,
+    pairs_needed_for_divergence_tolerance,
+    speculative_markdown,
+)
 from .stats import (
     RepeatedSummary,
     StatisticalComparison,
@@ -147,7 +159,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.20.0"
+__version__ = "0.21.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -166,9 +178,12 @@ __all__ = [
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
     "PairwiseJudgement", "QuantizationSliceSummary", "QuantizationSummary",
     "QuantizationThresholds", "QuantizedProbe", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
+    "SpeculativeProbe", "SpeculativeSliceSummary", "SpeculativeSummary", "SpeculativeThresholds",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "audit_batch_claim", "audit_contamination", "audit_judge_bias", "audit_quantization",
+    "audit_batch_claim", "audit_contamination", "audit_judge_bias", "audit_quantization", "audit_speculative",
+    "best_draft_length", "expected_tokens_per_step", "implied_acceptance_probability",
+    "pairs_needed_for_divergence_tolerance", "speculative_markdown",
     "pairs_needed_for_drop_tolerance", "quantization_markdown", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",
     "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",

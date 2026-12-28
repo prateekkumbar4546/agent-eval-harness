@@ -1,6 +1,6 @@
 {
-  "total": 94,
-  "caught": 94,
+  "total": 99,
+  "caught": 99,
   "missed": [],
   "results": [
     {
@@ -564,6 +564,36 @@
     {
       "fault": "steady faster quantized checkpoint flagged",
       "mechanism": "quantization audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "speculative outputs diverging under a steady pass rate",
+      "mechanism": "speculative audit greedy divergence rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "thirty matching items presented as proven lossless speculation",
+      "mechanism": "speculative audit divergence interval upper bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "high draft acceptance with no speedup called a benefit",
+      "mechanism": "speculative audit benefit gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "code slice slower under speculation hidden by chat traffic",
+      "mechanism": "speculative audit per-slice speedup",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "steady lossless faster speculation flagged",
+      "mechanism": "speculative audit false positive guard",
       "caught": true,
       "error": null
     }

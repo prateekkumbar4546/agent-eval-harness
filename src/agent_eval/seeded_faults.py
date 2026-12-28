@@ -30,6 +30,7 @@ from .runner import RunReport, TaskOutcome
 from .sampling import pass_at_k, pass_pow_k, summarise_sampling
 from .sequential import PairedSPRT, sprt_paired
 from .slices import compare_slices
+from .speculative_audit import SpeculativeProbe, audit_speculative
 from .stats import compare_statistically, summarise_repeated
 from .training import CheckpointEval, evaluate_training_run
 from .trend import summarise_trend
@@ -216,6 +217,30 @@ def _quantized_rows(spec, ref_ms=100.0, quant_ms=50.0,
                     f"i{i}", slice_name, ref, quant, ref_ms, quant_ms,
                     output_match))
                 i += 1
+    return rows
+
+
+def _speculative_rows(spec, spec_ms=55.0, diverged=0):
+    rows = []
+    i = 0
+    for slice_name, both_pass, target_only, spec_only, both_fail in spec:
+        for count, target, speculative in (
+                (both_pass, True, True), (target_only, True, False),
+                (spec_only, False, True), (both_fail, False, False)):
+            for _ in range(count):
+                rows.append(SpeculativeProbe(
+                    f"i{i}", slice_name, target, speculative,
+                    100.0, spec_ms, 40, 30, 10, 36, i >= diverged))
+                i += 1
+    return rows
+
+
+def _speculative_mixed_rows():
+    rows = _speculative_rows([("chat", 400, 0, 0, 0)], spec_ms=50.0)
+    rows += [
+        SpeculativeProbe(f"c{i}", "code", True, True, 100.0, 120.0,
+                         40, 8, 10, 16, True)
+        for i in range(200)]
     return rows
 
 
@@ -772,6 +797,43 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
                               ("code", 270, 6, 6, 18)]),
              reference_bytes=16000, quantized_bytes=8000).verdict
          == "acceptable"),
+        ("speculative outputs diverging under a steady pass rate",
+         "speculative audit greedy divergence rate",
+         lambda: audit_speculative(
+             "target", "draft",
+             _speculative_rows([("chat", 270, 6, 6, 18),
+                                ("code", 270, 6, 6, 18)],
+                               diverged=48)).verdict
+         == "diverged"),
+        ("thirty matching items presented as proven lossless "
+         "speculation",
+         "speculative audit divergence interval upper bound",
+         lambda: audit_speculative(
+             "target", "draft",
+             _speculative_rows([("chat", 15, 0, 0, 0),
+                                ("code", 15, 0, 0, 0)])).verdict
+         == "unknown"),
+        ("high draft acceptance with no speedup called a benefit",
+         "speculative audit benefit gate",
+         lambda: audit_speculative(
+             "target", "draft",
+             _speculative_rows([("chat", 270, 6, 6, 18),
+                                ("code", 270, 6, 6, 18)],
+                               spec_ms=100.0)).verdict
+         == "no_benefit"),
+        ("code slice slower under speculation hidden by chat "
+         "traffic",
+         "speculative audit per-slice speedup",
+         lambda: audit_speculative(
+             "target", "draft",
+             _speculative_mixed_rows()).verdict == "mixed"),
+        ("steady lossless faster speculation flagged",
+         "speculative audit false positive guard",
+         lambda: audit_speculative(
+             "target", "draft",
+             _speculative_rows([("chat", 270, 6, 6, 18),
+                                ("code", 270, 6, 6, 18)])).verdict
+         == "lossless_and_faster"),
     ]
 
 

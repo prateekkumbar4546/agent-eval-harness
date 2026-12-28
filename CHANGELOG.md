@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.21.0 (2026-12-28)
+
+Speculative decoding audit. Speculative decoding is sold as a
+free speedup: the draft proposes, the target verifies, and the
+acceptance rule preserves the target distribution. In exact
+arithmetic with a correct implementation that holds; a wrong
+acceptance ratio, a dropped or duplicated bonus token, draft
+state surviving a rejection, or a tree mask error breaks it
+quietly, and the pass rate is the last place it shows. The audit
+judges the claim itself on greedy runs, where speculative output
+should match target-only output item for item, and gates speed
+separately, because high acceptance does not imply a speedup
+once draft cost and rejected tokens are paid for.
+
+- `SpeculativeProbe` per item: pass or fail target-only and
+  speculative, a slice label, per-item latencies on both sides,
+  draft tokens proposed and accepted, verification steps, output
+  tokens, and optional exact output match. Telemetry that cannot
+  be true is refused: accepted cannot exceed proposed, and
+  output tokens cannot exceed accepted plus verification steps,
+  since each step emits at most the accepted tokens plus one
+  bonus or correction token. `audit_speculative` reports the
+  greedy divergence rate with a Wilson interval, the paired
+  quality drop with a Newcombe interval on the headline and per
+  slice, discordant items with an exact McNemar p-value, draft
+  acceptance, tokens per verification step, wasted draft tokens
+  per output token, and median and geometric mean speedup with
+  the faster share and its interval. The verdict is
+  `lossless_and_faster` only when divergence was measured on
+  every item and its interval upper bound clears the tolerance
+  (0.01 by default), the quality drop clears overall and per
+  slice, no slice is slower, and the speedup is proven on at
+  least 100 items over at least two slices. `diverged` when
+  divergence or a quality drop is proven past tolerance,
+  `no_benefit` when the speedup is not proven, `mixed` when the
+  headline speedup holds but a slice is proven slower under
+  speculation, and `unknown` in between, so thirty matching
+  items and unmeasured output match both refuse a lossless
+  verdict.
+- Accepted over proposed is not the per-token acceptance
+  probability, because a draft truncates at its first rejection:
+  at draft length four and a per-token probability of 0.75 the
+  raw rate reads about 0.51. The summary reports the implied
+  per-token probability solved from accepted tokens per
+  verification step (`implied_acceptance_probability`), and the
+  planning helpers take that probability:
+  `expected_tokens_per_step` under independent acceptance and
+  `best_draft_length` pricing draft length against the draft to
+  target step cost ratio, including zero, do not speculate, when
+  the draft cannot pay for itself.
+  `pairs_needed_for_divergence_tolerance` states the planning
+  floor (381 items to rule out a 0.01 divergence rate when every
+  output matches), and `speculative_markdown` renders the audit.
+- Seeded-fault benchmark grows to 99 faults: speculative outputs
+  diverging under a steady pass rate, thirty matching items as
+  proof of losslessness, high acceptance with no speedup called
+  a benefit, a slower code slice hidden by chat traffic, and a
+  steady lossless faster false positive guard. 99 of 99 caught.
+- `examples/speculative_audit.py` works three constructed
+  setups. Numbers are constructed; nothing ran a model or
+  drafted a token.
+
 ## 0.20.0 (2026-12-27)
 
 Quantization audit. A quantized checkpoint is usually sold on a
