@@ -1,6 +1,6 @@
 {
-  "total": 99,
-  "caught": 99,
+  "total": 104,
+  "caught": 104,
   "missed": [],
   "results": [
     {
@@ -594,6 +594,36 @@
     {
       "fault": "steady lossless faster speculation flagged",
       "mechanism": "speculative audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "gradient spike whose loss never heals called stable",
+      "mechanism": "gradient audit sustained loss elevation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "eighty clean logged steps presented as proven stable training",
+      "mechanism": "gradient audit judged step floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "severe unclipped gradient spike excused by a recovered loss",
+      "mechanism": "gradient audit effective peak ratio",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clip bound setting the step size on half the run",
+      "mechanism": "gradient audit clipped share",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "steady training log flagged as unstable",
+      "mechanism": "gradient audit false positive guard",
       "caught": true,
       "error": null
     }

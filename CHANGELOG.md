@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.22.0 (2026-12-28)
+
+Gradient norm spike audit. A training run is usually declared
+stable from a smooth loss curve and a final checkpoint that
+scores well, and both can hide the step where one batch, a bad
+shard, or a loss scale failure dominated the update. The audit
+judges each logged step against its own recent past, because
+healthy norms differ by orders of magnitude across models and
+drift as the learning rate decays, so a fixed threshold on the
+raw norm judges the model size, not the stability.
+
+- `GradientStep` per logged step: pre-clip gradient norm, loss,
+  and whether clipping rescaled the step. A step spikes at five
+  times the median norm of the trailing 200 logged steps, with
+  the first 50 steps unjudged while the baseline forms, and
+  consecutive spike steps form one episode. Each episode is
+  judged on recovery: the norm back within 1.5x baseline inside
+  50 logged steps, and the median loss after against the median
+  before. Sustained loss elevation past 0.10 is `diverged` with
+  a timestamp, as is any non-finite norm or loss. The spike rate
+  over judged steps carries a Wilson interval against a 0.01
+  tolerance, and `stable` needs at least 400 judged steps with
+  the interval upper bound clearing tolerance, so eighty clean
+  logged steps read `unknown`.
+- Clipping is priced separately from detection: detection uses
+  the pre-clip norm, severity uses the effective peak after
+  clipping when `clip_norm` is supplied, so a 50x spike clipped
+  to 1.2x baseline does not convict the run, while a severe
+  spike with unknown clipping cannot be cleared. Telemetry
+  contradicting the clip threshold is refused. The clipped
+  share is gated at 0.25, because a run clipped on half its
+  steps is not running the schedule it declares. A long run of
+  exactly zero norms reads as frozen training, and the late to
+  early median norm ratio catches a slow explosion that raises
+  its own baseline so no single step spikes.
+  `steps_needed_for_spike_rate` states the planning floor (381
+  judged steps to rule out a 0.01 spike rate with no spikes at
+  all), and `gradient_markdown` renders the audit.
+- Seeded-fault benchmark grows to 104 faults: a gradient spike
+  whose loss never heals, eighty clean logged steps as proven
+  stability, a severe unclipped spike excused by a recovered
+  loss, the clip bound setting the step size on half a run, and
+  a steady training log false positive guard. 104 of 104 caught.
+- `examples/gradient_audit.py` works three constructed logs.
+  Numbers are constructed; nothing trained a model. The audit
+  sees logged steps only, so spikes between logging intervals
+  are invisible.
+
+
 ## 0.21.0 (2026-12-28)
 
 Speculative decoding audit. Speculative decoding is sold as a

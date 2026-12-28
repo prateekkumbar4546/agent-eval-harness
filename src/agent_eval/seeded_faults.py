@@ -18,6 +18,7 @@ from .contamination_audit import PerturbedProbe, audit_contamination
 from .contracts import Contract
 from .failures import classify_failure, summarise_failures
 from .graders import grade
+from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
 from .judge_bias import PairwiseJudgement, audit_judge_bias
@@ -241,6 +242,20 @@ def _speculative_mixed_rows():
         SpeculativeProbe(f"c{i}", "code", True, True, 100.0, 120.0,
                          40, 8, 10, 16, True)
         for i in range(200)]
+    return rows
+
+
+def _gradient_rows(n=1000, spike_step=None, spike_norm=8.0,
+                   loss_after=None, clipped_share=0.0):
+    rows = []
+    for i in range(n):
+        rows.append(GradientStep(
+            i,
+            spike_norm if i == spike_step else 1.0,
+            loss_after if (loss_after is not None
+                           and spike_step is not None
+                           and i > spike_step) else 2.0,
+            i < int(n * clipped_share)))
     return rows
 
 
@@ -834,6 +849,33 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
              _speculative_rows([("chat", 270, 6, 6, 18),
                                 ("code", 270, 6, 6, 18)])).verdict
          == "lossless_and_faster"),
+        ("gradient spike whose loss never heals called stable",
+         "gradient audit sustained loss elevation",
+         lambda: audit_gradient_norms(
+             "run", _gradient_rows(spike_step=500,
+                                   loss_after=2.6)).verdict
+         == "diverged"),
+        ("eighty clean logged steps presented as proven stable "
+         "training",
+         "gradient audit judged step floor",
+         lambda: audit_gradient_norms(
+             "run", _gradient_rows(n=80)).verdict == "unknown"),
+        ("severe unclipped gradient spike excused by a recovered "
+         "loss",
+         "gradient audit effective peak ratio",
+         lambda: audit_gradient_norms(
+             "run", _gradient_rows(spike_step=500,
+                                   spike_norm=30.0)).verdict
+         == "unstable"),
+        ("clip bound setting the step size on half the run",
+         "gradient audit clipped share",
+         lambda: audit_gradient_norms(
+             "run", _gradient_rows(clipped_share=0.5)).verdict
+         == "unstable"),
+        ("steady training log flagged as unstable",
+         "gradient audit false positive guard",
+         lambda: audit_gradient_norms(
+             "run", _gradient_rows()).verdict == "stable"),
     ]
 
 

@@ -1494,10 +1494,77 @@ audit covers the greedy claim only: under sampling, speculative
 decoding preserves a distribution rather than a text, and that
 needs a distributional test this harness does not attempt.
 
+## Gradient norm audit: stable training, proven from the log
+
+A training run is usually declared stable from a loss curve that
+looks smooth at the logging interval and a final checkpoint that
+scores well. Both can hide the event that matters. A gradient
+norm spike is a step where one batch, a bad shard, or a loss
+scale failure dominates the update; the loss may recover, in
+which case the run paid steps relearning what the spike damaged,
+or settle higher, in which case every later checkpoint is built
+on the damage. A fixed threshold on the raw norm cannot judge
+this, because healthy norms differ by orders of magnitude across
+models and drift as the learning rate decays.
+
+`audit_gradient_norms` judges each logged step against its own
+recent past: a step spikes when its pre-clip norm reaches five
+times the median norm of the trailing 200 logged steps, with the
+first 50 steps unjudged while the baseline forms, so warmup
+transients are not flagged. Consecutive spike steps form one
+episode, and each episode is judged on what followed: whether
+the norm returned near baseline inside 50 logged steps, and
+whether the median loss after stayed elevated against the median
+before. A spike whose loss never heals is `diverged`, with a
+timestamp. The spike rate over judged steps carries a Wilson
+interval against a 0.01 tolerance, because one unlucky batch and
+a run that spikes as a habit are different findings, and eighty
+clean logged steps read `unknown`, not stable: ruling out a
+spike rate above 0.01 takes 381 judged steps even with no spikes
+at all, which `steps_needed_for_spike_rate` states up front.
+
+```python
+from agent_eval import GradientStep, audit_gradient_norms
+
+steps = [GradientStep(step, grad_norm, loss, clipped)
+         for step, grad_norm, loss, clipped in training_log]
+summary = audit_gradient_norms("pretrain-run", steps,
+                               clip_norm=1.0)
+print(summary.verdict, summary.spike_rate, len(summary.episodes))
+for reason in summary.reasons:
+    print("-", reason)
+```
+
+Clipping is priced separately from detection. Detection uses
+the pre-clip norm, because that is the optimisation event;
+severity uses the effective peak after clipping when the clip
+threshold is supplied, so a 50x spike clipped to 1.2x baseline
+never reached the weights and does not convict the run, while
+the same spike unclipped, or with its clipping state unlogged,
+does or cannot be cleared. Telemetry that contradicts the clip
+threshold is refused. The clipped share of the whole run is
+gated too: a run clipped on half its steps is not running the
+learning rate schedule it declares. Two quiet failures round it
+out: a long run of exactly zero norms is frozen training, not
+stability, and a slow explosion raises its own trailing baseline
+so no step spikes, which is why the late to early median norm
+ratio is gated as well.
+
+`examples/gradient_audit.py` works three constructed logs: one
+steady (stable, spike rate interval [0.0000, 0.0040] over 950
+judged steps), one taking an 8x spike at step 500 whose loss
+settles 30 percent higher (diverged), and one that never spikes
+but is clipped on half its steps (unstable). Numbers there are
+constructed; nothing trained a model. `gradient_markdown`
+renders the audit for a pull request. The audit sees logged
+steps only, so a spike between logging intervals is invisible,
+and a data phase boundary inside a recovery window can look
+like damage; audit phase segments separately.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 99 seeded faults
+faults and check they are caught. `benchmark` runs 104 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1557,17 +1624,22 @@ checkpoint flagged, speculative outputs diverging under a steady
 pass rate, thirty matching items presented as proven lossless
 speculation, high draft acceptance with no speedup called a
 benefit, a code slice slower under speculation hidden by chat
-traffic, and steady lossless faster speculation flagged.
+traffic, steady lossless faster speculation flagged, a gradient
+spike whose loss never heals called stable, eighty clean logged
+steps presented as proven stable training, a severe unclipped
+gradient spike excused by a recovered loss, the clip bound
+setting the step size on half a run, and a steady training log
+flagged as unstable.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 99/99 caught
+seeded faults: 104/104 caught
 ```
 
-Current result: 99 of 99 caught. `benchmarks/seeded_faults.py` writes
+Current result: 104 of 104 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1680,6 +1752,15 @@ in a grader, and the benchmark names it.
   speedup proven at batch one can also vanish at production
   batch sizes, where verification becomes compute bound and the
   draft stops being nearly free.
+- The gradient norm audit sees logged steps only, so spikes
+  between logging intervals are invisible and every window
+  counts logged steps, not optimiser steps; subsampled logs need
+  thresholds chosen for that cadence. Spike steps inside an
+  episode are correlated, so the spike rate interval reads
+  narrower than the evidence deserves and the episode count is
+  the conservative read. Loss elevation is relative to the
+  pre-episode median, so a curriculum or data phase change
+  inside the recovery window can look like damage.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1687,7 +1768,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 650 tests
+Ran 689 tests
 
 OK
 ```
@@ -1698,8 +1779,8 @@ failures, slices, trend, judge calibration, suite hygiene,
 repeatability, Pareto frontier, sequential testing, training
 run contracts, prefix cache audit, effective context audit,
 batch invariance audit, judge bias audit, contamination audit,
-quantization audit, speculative decoding audit,
-leaderboard, seeded faults,
+quantization audit, speculative decoding audit, gradient
+norm audit, leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

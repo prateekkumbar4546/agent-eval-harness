@@ -62,6 +62,15 @@ from .failures import (
     summarise_failures,
 )
 from .graders import GRADERS, extract_number, grade
+from .gradient_audit import (
+    GradientStep,
+    GradientSummary,
+    GradientThresholds,
+    SpikeEpisode,
+    audit_gradient_norms,
+    gradient_markdown,
+    steps_needed_for_spike_rate,
+)
 from .hygiene import HygieneFinding, HygieneReport, audit_suite, hygiene_markdown
 from .judge_bias import (
     JudgeBiasSummary,
@@ -159,7 +168,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.21.0"
+__version__ = "0.22.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -171,7 +180,7 @@ __all__ = [
     "ContextAuditSummary", "ContextAuditThresholds", "ContextCell",
     "ContextClaimAudit", "ContextLengthSummary", "ContextProbe",
     "FailureClassification", "FailureSummary",
-    "GateConfig", "GateResult", "GradeResult", "JudgeBiasSummary",
+    "GateConfig", "GateResult", "GradeResult", "GradientStep", "GradientSummary", "GradientThresholds", "SpikeEpisode", "JudgeBiasSummary",
     "JudgeBiasThresholds", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
@@ -181,7 +190,7 @@ __all__ = [
     "SpeculativeProbe", "SpeculativeSliceSummary", "SpeculativeSummary", "SpeculativeThresholds",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
-    "audit_batch_claim", "audit_contamination", "audit_judge_bias", "audit_quantization", "audit_speculative",
+    "audit_batch_claim", "audit_contamination", "audit_gradient_norms", "gradient_markdown", "steps_needed_for_spike_rate", "audit_judge_bias", "audit_quantization", "audit_speculative",
     "best_draft_length", "expected_tokens_per_step", "implied_acceptance_probability",
     "pairs_needed_for_divergence_tolerance", "speculative_markdown",
     "pairs_needed_for_drop_tolerance", "quantization_markdown", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",
