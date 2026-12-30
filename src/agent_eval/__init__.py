@@ -7,6 +7,20 @@ only.
 """
 
 from .accounting import PriceTable, percentile, summarise
+from .allreduce_audit import (
+    AllReduceCheck,
+    AllReduceSummary,
+    AllReduceThresholds,
+    RankGradient,
+    ShardAssignment,
+    ShardingSummary,
+    allreduce_markdown,
+    audit_allreduce,
+    audit_sharding,
+    compute_reduction,
+    sharding_markdown,
+    weight_distortion,
+)
 from .cache_audit import (
     CacheAuditThresholds,
     CacheComparison,
@@ -178,7 +192,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.23.0"
+__version__ = "0.24.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -203,6 +217,10 @@ __all__ = [
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
     "audit_batch_claim", "audit_contamination", "audit_gradient_norms", "gradient_markdown", "steps_needed_for_spike_rate", "audit_judge_bias", "audit_quantization", "audit_speculative",
     "audit_resume", "config_drift", "resume_markdown",
+    "AllReduceCheck", "AllReduceSummary", "AllReduceThresholds",
+    "RankGradient", "ShardAssignment", "ShardingSummary",
+    "allreduce_markdown", "audit_allreduce", "audit_sharding",
+    "compute_reduction", "sharding_markdown", "weight_distortion",
     "best_draft_length", "expected_tokens_per_step", "implied_acceptance_probability",
     "pairs_needed_for_divergence_tolerance", "speculative_markdown",
     "pairs_needed_for_drop_tolerance", "quantization_markdown", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",

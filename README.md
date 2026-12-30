@@ -1638,10 +1638,91 @@ tensors can share. The cursor arithmetic assumes a checkpoint
 on an optimiser step boundary with fixed accumulation and
 batches per epoch.
 
+## Gradient all-reduce audit: the world size changed throughput, not the objective
+
+A data parallel step is usually declared equivalent to the
+single device step because every rank finished and the loss
+went down. The equivalence lives in one arithmetic identity
+nobody checks: the reduced gradient on every rank must equal
+the mean of the per sample gradients over the whole global
+batch. Averaging rank means instead of weighting by samples
+silently upweights examples on ranks that saw fewer of them,
+which happens whenever sequence packing, variable batch sizes,
+or a short final shard make the shards uneven, and the run
+then optimises a different objective than the one in the
+config. Summing instead of averaging scales the effective
+learning rate by the world size. A rank dropped from the
+collective, or counted twice through a retry, shifts the
+gradient toward or away from one shard. A silently zero rank,
+from a leaked no-sync context or a padding shard, dilutes the
+update. And ranks that disagree after the collective take
+different optimiser steps and drift apart while every log line
+still says step complete.
+
+`audit_allreduce` recomputes the reduction from per rank
+telemetry: samples contributed, the local mean gradient over
+those samples for a probe tensor or flattened probe slice, and
+the reduced gradient each rank actually handed to the
+optimiser. Equivalence is a conjunction: rank coverage exact,
+local gradients finite, no silently zero contributing rank,
+every rank holding the same reduced gradient, that gradient
+matching the declared reduction recomputed from the local
+gradients, and the declared reduction itself weighting every
+sample equally, because a faithfully implemented rank mean
+over uneven shards is still not the global mean. Unrecorded
+reduced gradients read `unknown`, never equivalent.
+
+When the reported gradient does not match the declared
+reduction, the audit attributes the fault by counterfactual:
+it recomputes the reductions a buggy implementation plausibly
+ran instead (the other modes, one rank dropped, one rank
+zeroed but still counted in the denominator, one rank counted
+twice) and names the one the reported gradient actually
+matches. `compute_reduction` and `weight_distortion` expose
+the arithmetic on their own: distortion is the heaviest to
+lightest per sample weight, 1.0 when every sample counts
+equally. The companion `audit_sharding` covers the partition
+side in the style of ZeRO and fully sharded data parallel:
+every expected tensor assigned to exactly one owner rank
+inside the world, parameter counts per rank balanced within a
+declared ratio, since the heaviest rank sets the memory
+ceiling and the gather time for everyone. Without the
+expected tensor list, coverage reads `unknown`.
+
+```python
+from agent_eval import RankGradient, audit_allreduce
+
+rows = [
+    RankGradient(rank=0, samples=100,
+                 local_gradient=(1.0, 2.0),
+                 reduced_gradient=(2.0, 0.5)),
+    RankGradient(rank=1, samples=50,
+                 local_gradient=(3.0, -1.0),
+                 reduced_gradient=(2.0, 0.5)),
+]
+summary = audit_allreduce("pretrain-run", rows, world_size=2)
+print(summary.verdict, summary.suspected_fault)
+# not_equivalent rank_mean: the small shard's samples counted
+# twice as hard as the large shard's
+```
+
+`examples/allreduce_audit.py` works three constructed steps
+over uneven shards (a correct weighted mean, a rank mean, a
+dropped rank) plus a balanced partition. Numbers there are
+constructed; nothing ran a collective or trained a model. The
+audit judges caller telemetry for one step and one probe
+gradient, so a local gradient recorded after clipping or
+scaling was folded in audits as a different reduction than the
+one that ran, and a fault touching only tensors outside the
+probe is invisible, so probes should rotate across parameter
+groups. Sample counts must use the unit the loss normalises
+by, examples or tokens, or the weighting check judges the
+wrong objective.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 110 seeded faults
+faults and check they are caught. `benchmark` runs 116 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1710,17 +1791,23 @@ flagged as unstable, weights resumed with a fresh optimiser
 called equivalent, a scheduler restarted at warmup on resume, a
 generator reseeded on resume, a learning rate edited between
 checkpoint and resume, a data cursor rewound to the epoch start
-on resume, and a clean resume flagged as not equivalent.
+on resume, a clean resume flagged as not equivalent, a rank
+mean over uneven shards called the global mean, a sum of rank
+means called an average, a rank dropped from the collective
+called equivalent, a silently zero rank diluting the update
+called equivalent, a declared rank mean over uneven shards
+called equivalent to the single device step, and a clean
+weighted reduction flagged as not equivalent.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 110/110 caught
+seeded faults: 116/116 caught
 ```
 
-Current result: 110 of 110 caught. `benchmarks/seeded_faults.py` writes
+Current result: 116 of 116 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -1851,6 +1938,19 @@ in a grader, and the benchmark names it.
   on an optimiser step boundary with fixed accumulation and
   batches per epoch; variable batch sizes and mid-accumulation
   checkpoints need the cursor interpreted by the caller.
+- The gradient all-reduce audit judges caller telemetry for
+  one step and one probe gradient, not the collective itself,
+  so a local gradient recorded after clipping, scaling, or
+  weight decay was folded in audits as a different reduction
+  than the one that ran, and a fault touching only tensors
+  outside the probe slice is invisible; probes should rotate
+  across parameter groups. Tolerance must sit above float32
+  summation order noise and below the smallest fault worth
+  catching. Sample counts must use the unit the loss
+  normalises by, or the weighting check judges the wrong
+  objective, and the sharding audit balances parameter counts,
+  not optimiser state bytes or gather time, which differ when
+  tensors carry different dtypes or state layouts.
 - Prices in the example suite are illustrative. Put your provider
   prices in your suite defaults, or report cost directly.
 
@@ -1858,7 +1958,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 736 tests
+Ran 787 tests
 
 OK
 ```
@@ -1870,7 +1970,8 @@ repeatability, Pareto frontier, sequential testing, training
 run contracts, prefix cache audit, effective context audit,
 batch invariance audit, judge bias audit, contamination audit,
 quantization audit, speculative decoding audit, gradient
-norm audit, checkpoint resume audit, leaderboard, seeded faults,
+norm audit, checkpoint resume audit, gradient all-reduce and
+tensor sharding audit, leaderboard, seeded faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.

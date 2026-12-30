@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.24.0 (2026-12-30)
+
+Data parallel gradient all-reduce equivalence and tensor
+sharding audit. A data parallel step is usually declared
+equivalent to the single device step because every rank
+finished and the loss went down, while the identity that makes
+it equivalent, the reduced gradient equalling the per sample
+mean over the global batch, goes unchecked. Each standard
+failure breaks it quietly: rank means averaged over uneven
+shards upweight the small shard's samples, a sum in place of a
+mean scales the effective learning rate by the world size, a
+dropped or doubled rank shifts the gradient toward one shard,
+a silently zero rank dilutes the update, and ranks holding
+different reduced gradients drift apart from the next step.
+
+- `RankGradient` records per rank telemetry for one
+  synchronised step: samples contributed in the unit the loss
+  normalises by, the local mean gradient over those samples
+  for a probe tensor or flattened probe slice, and the reduced
+  gradient the rank handed to the optimiser. `audit_allreduce`
+  treats equivalence as a conjunction: exact rank coverage
+  against the declared world size, finite local gradients, no
+  phantom or silently zero contribution, consensus across
+  ranks, the reported gradient matching the declared reduction
+  recomputed from the local gradients, and the declared
+  reduction itself weighting samples equally within a declared
+  distortion bound, so a faithfully implemented rank mean over
+  uneven shards still fails. Unrecorded reduced gradients read
+  `unknown`, never equivalent. `compute_reduction` and
+  `weight_distortion` expose the arithmetic, and
+  `allreduce_markdown` renders the audit.
+- Fault attribution by counterfactual: when the reported
+  gradient mismatches the declared reduction, the audit
+  recomputes the reductions a buggy implementation plausibly
+  ran instead, the other modes and one rank dropped, zeroed
+  but still counted in the denominator, or counted twice, and
+  names the one the reported gradient matches. A mismatch
+  matching none of them says so and points at stale buffers or
+  clipping and scaling folded in before recording.
+- `audit_sharding` covers the partition side in the style of
+  ZeRO and fully sharded data parallel: `ShardAssignment`
+  rows must cover the expected tensor list exactly once, sit
+  inside the world, and balance parameter counts per rank
+  within a declared ratio, with an empty rank failing balance
+  outright. Without the expected tensor list, coverage reads
+  `unknown`. `sharding_markdown` renders the audit.
+- Seeded-fault benchmark grows to 116 faults: a rank mean over
+  uneven shards called the global mean, a sum of rank means
+  called an average, a rank dropped from the collective, a
+  silently zero rank diluting the update, a declared rank mean
+  over uneven shards called equivalent, and a clean weighted
+  reduction false positive guard. 116 of 116 caught.
+- `examples/allreduce_audit.py` works three constructed steps
+  over uneven shards plus a balanced partition. Numbers are
+  constructed; nothing ran a collective or trained a model.
+  The audit judges caller telemetry for one step and one probe
+  gradient, so faults outside the probe slice are invisible
+  and sample counts must match the loss normalisation unit.
+
 ## 0.23.0 (2026-12-28)
 
 Checkpoint resume equivalence audit. A resumed run is usually

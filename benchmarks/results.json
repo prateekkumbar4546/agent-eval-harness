@@ -1,6 +1,6 @@
 {
-  "total": 110,
-  "caught": 110,
+  "total": 116,
+  "caught": 116,
   "missed": [],
   "results": [
     {
@@ -660,6 +660,42 @@
     {
       "fault": "clean resume flagged as not equivalent",
       "mechanism": "resume audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "rank mean over uneven shards called the global mean",
+      "mechanism": "all-reduce audit counterfactual attribution",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "sum of rank means called an average",
+      "mechanism": "all-reduce audit counterfactual attribution",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "rank dropped from the collective called equivalent",
+      "mechanism": "all-reduce audit dropped rank attribution",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "silently zero rank diluting the update called equivalent",
+      "mechanism": "all-reduce audit silent zero rank",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "declared rank mean over uneven shards called equivalent to the single device step",
+      "mechanism": "all-reduce audit sample weighting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean weighted reduction flagged as not equivalent",
+      "mechanism": "all-reduce audit false positive guard",
       "caught": true,
       "error": null
     }

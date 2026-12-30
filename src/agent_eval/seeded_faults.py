@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from .allreduce_audit import RankGradient, audit_allreduce
 from .batch_invariance import BatchProbe, audit_batch_claim
 from .cache_audit import RequestCacheRecord, compare_cache_runs
 from .context_audit import ContextProbe, audit_context_claim
@@ -276,6 +277,17 @@ def _resume_state(**overrides):
         batches_per_epoch=1000)
     values.update(overrides)
     return CheckpointState(**values)
+
+
+def _allreduce_rows(reduced, locals_=((1.0, 2.0), (3.0, -1.0))):
+    # Uneven shards, 100 and 50 samples, so the sample weighted
+    # mean (5/3, 1) and the rank mean (2, 0.5) genuinely differ.
+    return [
+        RankGradient(rank=i, samples=(100, 50)[i],
+                     local_gradient=locals_[i],
+                     reduced_gradient=reduced)
+        for i in range(2)
+    ]
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -942,6 +954,42 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          lambda: audit_resume(
              "run", _resume_state(), _resume_state()).verdict
          == "equivalent"),
+        ("rank mean over uneven shards called the global mean",
+         "all-reduce audit counterfactual attribution",
+         lambda: audit_allreduce(
+             "run", _allreduce_rows((2.0, 0.5)),
+             world_size=2).suspected_fault == "rank_mean"),
+        ("sum of rank means called an average",
+         "all-reduce audit counterfactual attribution",
+         lambda: audit_allreduce(
+             "run", _allreduce_rows((4.0, 1.0)),
+             world_size=2).suspected_fault
+         == "sum_of_rank_means"),
+        ("rank dropped from the collective called equivalent",
+         "all-reduce audit dropped rank attribution",
+         lambda: audit_allreduce(
+             "run", _allreduce_rows((1.0, 2.0)),
+             world_size=2).verdict == "not_equivalent"),
+        ("silently zero rank diluting the update called "
+         "equivalent",
+         "all-reduce audit silent zero rank",
+         lambda: audit_allreduce(
+             "run",
+             _allreduce_rows((2.0 / 3.0, 4.0 / 3.0),
+                             locals_=((1.0, 2.0), (0.0, 0.0))),
+             world_size=2).verdict == "not_equivalent"),
+        ("declared rank mean over uneven shards called "
+         "equivalent to the single device step",
+         "all-reduce audit sample weighting",
+         lambda: audit_allreduce(
+             "run", _allreduce_rows((2.0, 0.5)),
+             mode="rank_mean", world_size=2).verdict
+         == "not_equivalent"),
+        ("clean weighted reduction flagged as not equivalent",
+         "all-reduce audit false positive guard",
+         lambda: audit_allreduce(
+             "run", _allreduce_rows((5.0 / 3.0, 1.0)),
+             world_size=2).verdict == "equivalent"),
     ]
 
 
