@@ -1492,7 +1492,78 @@ there are constructed; nothing ran a model or drafted a token.
 `speculative_markdown` renders the audit for a pull request. The
 audit covers the greedy claim only: under sampling, speculative
 decoding preserves a distribution rather than a text, and that
-needs a distributional test this harness does not attempt.
+needs the distributional test in the next section.
+
+## Speculative sampling audit: the distribution is the claim
+
+Greedy decoding gives the audit above an exact text to compare.
+Sampling removes that crutch and replaces it with a stronger
+promise: the emitted token distribution equals the target
+distribution at the declared temperature and top-p, exactly, by
+rejection sampling. A draft token drawn from the draft law `q`
+is accepted with probability `min(1, p(x) / q(x))`, and on
+rejection the token is redrawn from the residual
+`norm(max(0, p - q))`. Break any part of that and nothing
+crashes: outputs still read well, pass rates barely move, and
+the server quietly serves a different distribution than the one
+configured. Text comparison cannot see it, because two correct
+sampled runs differ too.
+
+`audit_sampling_equivalence` judges the claim on constructed
+scenarios where the target and draft distributions are known
+exactly, as a conjunction: empirical total variation distance
+from the emitted counts to the target inside a declared
+tolerance (default 0.02) with chi-square support before a gap
+convicts, observed acceptance against the theoretical rate
+`sum(min(p, q))` that the two distributions predict, no emitted
+token where the target assigns zero probability, and exactly one
+bonus token per fully accepted step. Unreported bonus telemetry
+reads `unknown`, never equivalent, because a dropped bonus
+token leaves the distribution exact while returning the
+speedup. When the counts are distorted, counterfactual emitted
+laws (the draft served as target, a wrong residual redraw, a
+tempered target, a top-p truncated target) are scored against
+the counts and the closest is named as the suspected fault.
+
+```python
+from agent_eval import (
+    SamplingScenario, audit_sampling_equivalence,
+    simulate_speculative_sampling)
+
+scenarios = [...]  # target and draft laws per position
+observations = [
+    simulate_speculative_sampling(scenario, 20000, seed=1 + i)
+    for i, scenario in enumerate(scenarios)]
+summary = audit_sampling_equivalence("draft-4", observations)
+print(summary.verdict, summary.worst_tv_distance)
+```
+
+`simulate_speculative_sampling` is the seeded-fault engine, a
+reference rejection sampler plus eight named faults, and
+`examples/speculative_sampling.py` runs all of them over peaked,
+flat, and tail-heavy eight-token scenarios at 20,000 seeded
+steps each. The correct rule reads equivalent at worst total
+variation 0.0086. Accepting every draft token reads distorted
+at 0.2051, accepting half of would-be rejections at 0.1040,
+redrawing rejections from the draft at 0.1654 and from the
+target at 0.1268, verifying at the wrong temperature at
+0.1205, and an undeclared top-p truncation at 0.0709, each
+attributed to the right counterfactual. The missing and
+duplicated bonus faults keep the worst distance at the correct
+rule's 0.0086 and still read distorted on the bonus count,
+which is the point of checking it. Numbers are from the
+reference sampler over constructed distributions; nothing ran a
+model or measured a serving stack. One honest limit shows up
+at small samples: the correct rule at 500 tokens per scenario
+sits 0.0740 from the target on noise alone, so the audit reads
+`unknown` there rather than convicting, and
+`trials_needed_for_tv_tolerance` puts the planning floor at
+roughly 7,800 to 10,800 tokens for these targets at a 0.02
+tolerance. Acceptance telemetry must count a single draft
+position, and counts pooled across positions of real
+generations are correlated through context, so the chi-square
+value gates constructed probes and only diagnoses elsewhere.
+`sampling_equivalence_markdown` renders the audit.
 
 ## Gradient norm audit: stable training, proven from the log
 
@@ -1722,7 +1793,7 @@ wrong objective.
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 116 seeded faults
+faults and check they are caught. `benchmark` runs 123 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1796,18 +1867,24 @@ mean over uneven shards called the global mean, a sum of rank
 means called an average, a rank dropped from the collective
 called equivalent, a silently zero rank diluting the update
 called equivalent, a declared rank mean over uneven shards
-called equivalent to the single device step, and a clean
-weighted reduction flagged as not equivalent.
+called equivalent to the single device step, a clean weighted
+reduction flagged as not equivalent, the draft distribution
+served as the target under sampling, half of would-be
+rejections accepted anyway, rejections redrawn from the draft
+instead of the residual, a target verified at the wrong
+temperature, an undeclared top-p truncation, a bonus token
+dropped while the distribution stays exact, and correct
+rejection sampling flagged as distorted.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 116/116 caught
+seeded faults: 123/123 caught
 ```
 
-Current result: 116 of 116 caught. `benchmarks/seeded_faults.py` writes
+Current result: 123 of 123 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 

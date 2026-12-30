@@ -171,6 +171,23 @@ from .speculative_audit import (
     pairs_needed_for_divergence_tolerance,
     speculative_markdown,
 )
+from .speculative_sampling import (
+    SAMPLING_FAULTS,
+    SamplingEquivalenceSummary,
+    SamplingObservation,
+    SamplingScenario,
+    SamplingScenarioSummary,
+    SamplingThresholds,
+    audit_sampling_equivalence,
+    residual_distribution,
+    sampling_equivalence_markdown,
+    simulate_speculative_sampling,
+    tempered_distribution,
+    theoretical_acceptance_rate,
+    top_p_distribution,
+    total_variation_distance,
+    trials_needed_for_tv_tolerance,
+)
 from .stats import (
     RepeatedSummary,
     StatisticalComparison,
@@ -192,7 +209,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.24.0"
+__version__ = "0.25.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -212,6 +229,8 @@ __all__ = [
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
     "PairwiseJudgement", "QuantizationSliceSummary", "QuantizationSummary",
     "QuantizationThresholds", "QuantizedProbe", "SamplingResult", "SamplingSummary", "SliceComparison", "SliceSummary",
+    "SAMPLING_FAULTS", "SamplingEquivalenceSummary", "SamplingObservation",
+    "SamplingScenario", "SamplingScenarioSummary", "SamplingThresholds",
     "SpeculativeProbe", "SpeculativeSliceSummary", "SpeculativeSummary", "SpeculativeThresholds",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
@@ -223,6 +242,11 @@ __all__ = [
     "compute_reduction", "sharding_markdown", "weight_distortion",
     "best_draft_length", "expected_tokens_per_step", "implied_acceptance_probability",
     "pairs_needed_for_divergence_tolerance", "speculative_markdown",
+    "audit_sampling_equivalence", "residual_distribution",
+    "sampling_equivalence_markdown", "simulate_speculative_sampling",
+    "tempered_distribution", "theoretical_acceptance_rate",
+    "top_p_distribution", "total_variation_distance",
+    "trials_needed_for_tv_tolerance",
     "pairs_needed_for_drop_tolerance", "quantization_markdown", "contamination_markdown", "pairs_needed_for_gap_tolerance", "bad_agent", "batch_invariance_markdown",
     "cache_audit_markdown", "calibrate_judge", "calibrate_judges",
     "check_invariant", "classify_failure", "cohens_kappa",

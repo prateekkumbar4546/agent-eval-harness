@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.25.0 (2026-12-30)
+
+Speculative sampling distribution equivalence audit. The greedy
+speculative audit could demand identical text; under sampling
+the claim is that the emitted token distribution equals the
+target distribution at the declared temperature and top-p, and
+every standard breakage (accepting every draft token, a biased
+acceptance ratio, redrawing rejections from the draft or the
+target instead of the residual, verifying against a target at
+the wrong temperature or truncated by an undeclared top-p, a
+missing or duplicated bonus token) leaves outputs readable and
+pass rates steady while serving a different distribution.
+
+- `SamplingScenario` carries known target and draft laws for
+  one position and `SamplingObservation` the emitted counts,
+  single-position acceptance telemetry, and bonus counts from a
+  sampler. `audit_sampling_equivalence` requires, per scenario,
+  empirical total variation distance to the target inside a
+  declared tolerance with chi-square support before a gap
+  convicts, acceptance matching the theoretical
+  `sum(min(p, q))`, no emitted token on zero target
+  probability, and exactly one bonus token per fully accepted
+  step. Unreported bonus telemetry and thin samples read
+  `unknown`, never equivalent. Distorted counts are attributed
+  by counterfactual: draft-as-target, wrong residual redraws,
+  tempered target, and top-p truncated target laws are scored
+  against the counts and the closest is named.
+- `simulate_speculative_sampling` is a seeded reference
+  rejection sampler plus eight named faults;
+  `examples/speculative_sampling.py` runs all of them over
+  peaked, flat, and tail-heavy scenarios at 20,000 steps each.
+  Correct rule equivalent at worst total variation 0.0086;
+  accept-always 0.2051, biased acceptance 0.1040, wrong
+  residual from the draft 0.1654 and from the target 0.1268,
+  wrong temperature 0.1205, undeclared top-p 0.0709, all
+  distorted and attributed. Missing and duplicated bonus keep
+  the correct rule's 0.0086 distance and still fail on the
+  bonus count. At 500 tokens per scenario the correct rule
+  sits 0.0740 from the target on noise alone and reads
+  `unknown`, not distorted.
+- Helpers: `total_variation_distance`,
+  `theoretical_acceptance_rate`, `residual_distribution`,
+  `tempered_distribution`, `top_p_distribution`,
+  `trials_needed_for_tv_tolerance`, and
+  `sampling_equivalence_markdown`.
+- Seeded-fault benchmark grows to 123 faults: draft served as
+  target, biased acceptance, wrong residual, wrong
+  temperature, undeclared top-p, dropped bonus token, and a
+  clean rejection sampling false positive guard. 123 of 123
+  caught.
+- Numbers are from the reference sampler over constructed
+  distributions; nothing ran a model or measured a serving
+  stack. Acceptance telemetry must count one draft position,
+  and pooled generation counts are correlated through context.
+
 ## 0.24.0 (2026-12-30)
 
 Data parallel gradient all-reduce equivalence and tensor

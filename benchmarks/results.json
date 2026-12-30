@@ -1,6 +1,6 @@
 {
-  "total": 116,
-  "caught": 116,
+  "total": 123,
+  "caught": 123,
   "missed": [],
   "results": [
     {
@@ -696,6 +696,48 @@
     {
       "fault": "clean weighted reduction flagged as not equivalent",
       "mechanism": "all-reduce audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "draft distribution served as the target under sampling",
+      "mechanism": "speculative sampling audit total variation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "half of would-be rejections accepted anyway",
+      "mechanism": "speculative sampling audit acceptance rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "rejections redrawn from the draft instead of the residual",
+      "mechanism": "speculative sampling audit residual",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "target verified at the wrong temperature",
+      "mechanism": "speculative sampling audit temperature counterfactual",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "undeclared top-p truncation of the target",
+      "mechanism": "speculative sampling audit top-p counterfactual",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "bonus token dropped while the distribution stays exact",
+      "mechanism": "speculative sampling audit bonus contract",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "correct rejection sampling flagged as distorted",
+      "mechanism": "speculative sampling audit false positive guard",
       "caught": true,
       "error": null
     }

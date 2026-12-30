@@ -34,6 +34,11 @@ from .sampling import pass_at_k, pass_pow_k, summarise_sampling
 from .sequential import PairedSPRT, sprt_paired
 from .slices import compare_slices
 from .speculative_audit import SpeculativeProbe, audit_speculative
+from .speculative_sampling import (
+    SamplingScenario,
+    audit_sampling_equivalence,
+    simulate_speculative_sampling,
+)
 from .stats import compare_statistically, summarise_repeated
 from .training import CheckpointEval, evaluate_training_run
 from .trend import summarise_trend
@@ -288,6 +293,24 @@ def _allreduce_rows(reduced, locals_=((1.0, 2.0), (3.0, -1.0))):
                      reduced_gradient=reduced)
         for i in range(2)
     ]
+
+
+def _sampling_verdict(fault: str) -> str:
+    scenarios = [
+        SamplingScenario(
+            "peaked",
+            (0.40, 0.25, 0.15, 0.08, 0.05, 0.03, 0.02, 0.02),
+            (0.30, 0.30, 0.18, 0.10, 0.06, 0.03, 0.02, 0.01)),
+        SamplingScenario(
+            "tail-heavy",
+            (0.30, 0.20, 0.12, 0.10, 0.08, 0.08, 0.07, 0.05),
+            (0.45, 0.25, 0.12, 0.07, 0.04, 0.03, 0.02, 0.02)),
+    ]
+    observations = [
+        simulate_speculative_sampling(
+            scenario, 20000, seed=20261230 + index, fault=fault)
+        for index, scenario in enumerate(scenarios)]
+    return audit_sampling_equivalence(fault, observations).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -990,6 +1013,29 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          lambda: audit_allreduce(
              "run", _allreduce_rows((5.0 / 3.0, 1.0)),
              world_size=2).verdict == "equivalent"),
+        ("draft distribution served as the target under sampling",
+         "speculative sampling audit total variation",
+         lambda: _sampling_verdict("accept_always") == "distorted"),
+        ("half of would-be rejections accepted anyway",
+         "speculative sampling audit acceptance rate",
+         lambda: _sampling_verdict("biased_acceptance") == "distorted"),
+        ("rejections redrawn from the draft instead of the residual",
+         "speculative sampling audit residual",
+         lambda: _sampling_verdict("wrong_residual_draft")
+         == "distorted"),
+        ("target verified at the wrong temperature",
+         "speculative sampling audit temperature counterfactual",
+         lambda: _sampling_verdict("temperature_mismatch")
+         == "distorted"),
+        ("undeclared top-p truncation of the target",
+         "speculative sampling audit top-p counterfactual",
+         lambda: _sampling_verdict("top_p_mismatch") == "distorted"),
+        ("bonus token dropped while the distribution stays exact",
+         "speculative sampling audit bonus contract",
+         lambda: _sampling_verdict("missing_bonus") == "distorted"),
+        ("correct rejection sampling flagged as distorted",
+         "speculative sampling audit false positive guard",
+         lambda: _sampling_verdict("correct") == "equivalent"),
     ]
 
 
