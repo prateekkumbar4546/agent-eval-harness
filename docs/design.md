@@ -404,3 +404,23 @@ constantly in serving dashboards: accepted over proposed
 understates the per-token probability by construction, and draft
 length arithmetic fed the raw rate systematically undervalues
 the draft.
+
+## Why the routing audit tests slices, not only the aggregate
+
+Expert utilisation averaged over traffic is a mixture, and a
+mixture can be uniform while every component is degenerate: eight
+domain slices each routed to a different single expert average to
+a perfect split. That is not a contrived corner. Domain
+specialisation is what routers are trained toward, so slice level
+concentration is the expected direction of travel, and the only
+question a balance claim has to answer is whether the
+concentration stays inside the declared band. Testing shares per
+layer and per slice, with one Holm correction across the family,
+keeps that question answerable without letting the number of
+slices manufacture false alarms. The ratio band does the other
+half of the work: at production token counts every share deviates
+significantly from uniform, so significance alone would convict
+routers whose imbalance costs nothing. Effect size decides
+whether a deviation matters, the corrected test decides whether
+it is real, and the token floor decides whether the telemetry can
+carry either answer.

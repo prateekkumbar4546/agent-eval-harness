@@ -1,6 +1,6 @@
 {
-  "total": 123,
-  "caught": 123,
+  "total": 130,
+  "caught": 130,
   "missed": [],
   "results": [
     {
@@ -738,6 +738,48 @@
     {
       "fault": "correct rejection sampling flagged as distorted",
       "mechanism": "speculative sampling audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "router collapsed onto one expert called balanced",
+      "mechanism": "mixture of experts routing audit share ratios",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "every domain slice routed to one expert under a uniform aggregate",
+      "mechanism": "mixture of experts routing audit per slice tests",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "dead expert called balanced routing",
+      "mechanism": "mixture of experts routing audit dead experts",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "tokens dropped at expert capacity called balanced",
+      "mechanism": "mixture of experts routing audit dropped rate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "four hundred tokens presented as proven balanced routing",
+      "mechanism": "mixture of experts routing audit token floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "routing telemetry that does not add up called balanced",
+      "mechanism": "mixture of experts routing audit accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "balanced routing flagged as imbalanced",
+      "mechanism": "mixture of experts routing audit false positive guard",
       "caught": true,
       "error": null
     }

@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.26.0 (2026-12-30)
+
+Mixture of experts routing audit. A sparse model claims cheap
+capacity because a router spreads tokens over many experts, but
+the collapse failure is quiet: a handful of experts take the
+work, the rest go dead, hot experts drop tokens at capacity, and
+the loss still falls. An aggregate utilisation number hides a
+collapsed layer and a domain slice routed to one expert, and can
+read perfectly uniform while every slice is degenerate.
+
+- `RoutingWindow` carries per layer, per slice telemetry: tokens,
+  top-k selections landed per expert, selections dropped at
+  capacity, optional gate probability mass and per expert
+  capacity. `audit_moe_routing` first requires the accounting to
+  close (landed plus dropped equals tokens times top-k), then
+  tests expert shares per layer and per slice against uniform or
+  declared expected shares, flagging only deviations outside a
+  declared ratio band that survive Holm correction across the
+  whole family. Dead experts beyond an allowance, effective
+  expert count below a roster fraction, load balancing loss above
+  its bound when gate mass is reported, and dropped rate above
+  its bound each fail the claim. Thin token counts and capacity
+  without dropped telemetry read `unknown`, never balanced.
+- `examples/moe_audit.py` works constructed telemetry over eight
+  experts. Balanced routing reads `balanced` at effective experts
+  8.00 of 8; a collapsed router reads `imbalanced` at 3.47 of 8
+  with the hot expert at 5.20 times its expected share; a uniform
+  aggregate built from single expert domain slices reads
+  `imbalanced`; 400 tokens read `unknown`; uniform dispatch
+  dropping 4.76 percent of selections reads `imbalanced`.
+- Helpers: `effective_experts`, `load_balance_loss`,
+  `tokens_needed_for_share_tolerance`, and
+  `moe_routing_markdown`.
+- Seeded-fault benchmark grows to 130 faults: collapsed router,
+  slice collapse under a uniform aggregate, dead expert, capacity
+  dropping, thin evidence presented as proof, accounting that
+  does not close, and a clean balanced routing false positive
+  guard. 130 of 130 caught.
+- Counts are constructed; nothing ran a model or a router. The
+  audit judges whether work spread as claimed, not whether the
+  right expert got the token, and a domain specialising router
+  needs declared expected shares before a domain slice is judged
+  against uniform.
+
 ## 0.25.0 (2026-12-30)
 
 Speculative sampling distribution equivalence audit. The greedy

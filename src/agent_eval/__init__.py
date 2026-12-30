@@ -107,6 +107,18 @@ from .judge import (
     judge_markdown,
 )
 from .leaderboard import leaderboard_markdown, report_markdown
+from .moe_audit import (
+    ExpertShare,
+    LayerRoutingSummary,
+    MoeRoutingSummary,
+    MoeRoutingThresholds,
+    RoutingWindow,
+    audit_moe_routing,
+    effective_experts,
+    load_balance_loss,
+    moe_routing_markdown,
+    tokens_needed_for_share_tolerance,
+)
 from .models import AgentInput, AgentResult, GradeResult, Suite, Task, ToolCall
 from .pareto import ParetoEntry, ParetoSummary, ParetoTradeoff, pareto_markdown, summarise_pareto
 from .quantization_audit import (
@@ -209,7 +221,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.25.0"
+__version__ = "0.26.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -223,6 +235,8 @@ __all__ = [
     "FailureClassification", "FailureSummary",
     "GateConfig", "GateResult", "GradeResult", "GradientStep", "GradientSummary", "GradientThresholds", "SpikeEpisode", "JudgeBiasSummary",
     "CheckpointState", "ResumeCheck", "ResumeConfig", "ResumeSummary", "ResumeThresholds",
+    "ExpertShare", "LayerRoutingSummary", "MoeRoutingSummary",
+    "MoeRoutingThresholds", "RoutingWindow",
     "JudgeBiasThresholds", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
@@ -255,7 +269,10 @@ __all__ = [
     "expensive_agent", "expected_calibration_error",
     "extract_number", "failures_markdown", "fleiss_kappa", "good_agent",
     "HygieneFinding", "HygieneReport",
-    "audit_context_claim", "audit_suite", "context_audit_markdown",
+    "audit_context_claim", "audit_moe_routing", "audit_suite",
+    "context_audit_markdown", "effective_experts",
+    "load_balance_loss", "moe_routing_markdown",
+    "tokens_needed_for_share_tolerance",
     "grade", "holm_adjust", "hygiene_markdown", "probes_needed_for_floor",
     "summarise_context_probes",
     "judge_bias_markdown", "judge_markdown", "pairs_needed_for_bias_tolerance",

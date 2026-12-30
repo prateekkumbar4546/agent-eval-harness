@@ -1790,10 +1790,79 @@ groups. Sample counts must use the unit the loss normalises
 by, examples or tokens, or the weighting check judges the
 wrong objective.
 
+## Mixture of experts routing audit: balanced is a claim, not a log line
+
+A sparse mixture of experts model advertises capacity cheaply:
+many experts, a router that sends each token to a few of them,
+and a load balancing loss that is supposed to keep the work
+spread. The failure mode is quiet. The router collapses onto a
+handful of experts, the rest go dead and stop learning, the hot
+experts overflow their capacity and tokens are dropped, and the
+training loss still goes down, because the surviving experts are
+the ones doing all the work. A single utilisation number averaged
+over layers and traffic hides every part of that: one collapsed
+layer, one domain slice routed to a single expert, one hot window
+averaged away by the quiet windows around it.
+
+`audit_moe_routing` judges the claim from caller telemetry: per
+layer and traffic slice, tokens routed, the top-k selections that
+landed on each expert, selections dropped at capacity, and
+optionally summed router probability mass and per expert
+capacity. The accounting must close first: selections landed plus
+selections dropped equals tokens times top-k, and telemetry that
+does not add up reads `unknown`, never balanced. Shares are then
+tested per layer and per slice. An expert is flagged only when
+its share sits outside a declared ratio band around its expected
+share (uniform by default, or a declared `expected_shares`) and
+the deviation survives Holm correction across every expert,
+layer, and slice tested, so a huge token count cannot convict a
+trivial wobble and a family of tests cannot manufacture a false
+alarm. Dead experts beyond a declared allowance, an effective
+expert count (the exponential of the share entropy) below a
+fraction of the roster, a Switch style load balancing loss above
+its bound when gate mass is reported, and a dropped selection
+rate above its bound each fail the claim on their own. Thin
+evidence reads `unknown`: too few tokens in a layer or slice, or
+capacity declared with dropped selections unreported.
+`tokens_needed_for_share_tolerance` states the planning number
+before the routing budget is spent.
+
+```python
+from agent_eval import RoutingWindow, audit_moe_routing
+
+rows = [RoutingWindow(
+    layer="layer-4", tokens=8000,
+    assignments=(5200, 900, 700, 450, 300, 200, 150, 100),
+    dropped=0)]
+summary = audit_moe_routing("run", rows)
+print(summary.verdict)
+# imbalanced: expert 0 took share 0.650 against expected 0.125,
+# effective experts 3.47 of 8
+```
+
+`examples/moe_audit.py` works constructed telemetry over eight
+experts: a balanced router (effective experts 8.00 of 8, share
+ratios 0.98 to 1.02) reads `balanced`; the collapsed router
+above reads `imbalanced`; a router whose aggregate is perfectly
+uniform while every domain slice goes to a single expert also
+reads `imbalanced`, which is the case an aggregate utilisation
+dashboard certifies; the same balanced shape on 400 tokens reads
+`unknown`; and uniform dispatch dropping 4.76 percent of
+selections at capacity reads `imbalanced` on the dropped rate
+alone. Counts there are constructed; nothing ran a model or a
+router. The audit judges whether work spread as claimed, not
+whether the right expert got the token: balanced routing can
+still route badly. A router designed to specialise by domain
+will read imbalanced on a domain slice unless the caller declares
+the expected shares or looser ratios, because uniform is the
+claim being tested. Selections from one token under top-k above
+1, and tokens inside one sequence, are correlated, so intervals
+read narrower than independent draws would deserve.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 123 seeded faults
+faults and check they are caught. `benchmark` runs 130 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1881,10 +1950,10 @@ $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 123/123 caught
+seeded faults: 130/130 caught
 ```
 
-Current result: 123 of 123 caught. `benchmarks/seeded_faults.py` writes
+Current result: 130 of 130 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2035,7 +2104,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 787 tests
+Ran 850 tests
 
 OK
 ```

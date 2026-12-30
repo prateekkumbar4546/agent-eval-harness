@@ -23,6 +23,7 @@ from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
 from .judge_bias import PairwiseJudgement, audit_judge_bias
+from .moe_audit import RoutingWindow, audit_moe_routing
 from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
 from .quantization_audit import QuantizedProbe, audit_quantization
@@ -311,6 +312,33 @@ def _sampling_verdict(fault: str) -> str:
             scenario, 20000, seed=20261230 + index, fault=fault)
         for index, scenario in enumerate(scenarios)]
     return audit_sampling_equivalence(fault, observations).verdict
+
+
+def _routing_rows(kind: str) -> list:
+    def row(counts, slice_name="all", dropped=0, tokens=None):
+        return RoutingWindow(
+            layer="layer-4",
+            tokens=sum(counts) + dropped if tokens is None else tokens,
+            assignments=tuple(counts), dropped=dropped,
+            slice=slice_name)
+    if kind == "collapsed":
+        return [row([5200, 900, 700, 450, 300, 200, 150, 100])]
+    if kind == "slice_collapsed":
+        rows = []
+        for expert in range(8):
+            counts = [0] * 8
+            counts[expert] = 2000
+            rows.append(row(counts, slice_name=f"domain-{expert}"))
+        return rows
+    if kind == "dead":
+        return [row([1142] + [1143] * 6 + [0])]
+    if kind == "dropping":
+        return [row([1000] * 8, dropped=400)]
+    if kind == "thin":
+        return [row([55, 45, 52, 48, 50, 50, 51, 49])]
+    if kind == "accounting":
+        return [row([1000] * 8, tokens=9000)]
+    return [row([1020, 980, 1010, 990, 1005, 995, 1015, 985])]
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1036,6 +1064,39 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("correct rejection sampling flagged as distorted",
          "speculative sampling audit false positive guard",
          lambda: _sampling_verdict("correct") == "equivalent"),
+        ("router collapsed onto one expert called balanced",
+         "mixture of experts routing audit share ratios",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("collapsed")).verdict
+         == "imbalanced"),
+        ("every domain slice routed to one expert under a uniform "
+         "aggregate",
+         "mixture of experts routing audit per slice tests",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("slice_collapsed")).verdict
+         == "imbalanced"),
+        ("dead expert called balanced routing",
+         "mixture of experts routing audit dead experts",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("dead")).verdict == "imbalanced"),
+        ("tokens dropped at expert capacity called balanced",
+         "mixture of experts routing audit dropped rate",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("dropping")).verdict
+         == "imbalanced"),
+        ("four hundred tokens presented as proven balanced routing",
+         "mixture of experts routing audit token floor",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("thin")).verdict == "unknown"),
+        ("routing telemetry that does not add up called balanced",
+         "mixture of experts routing audit accounting",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("accounting")).verdict
+         == "unknown"),
+        ("balanced routing flagged as imbalanced",
+         "mixture of experts routing audit false positive guard",
+         lambda: audit_moe_routing(
+             "run", _routing_rows("clean")).verdict == "balanced"),
     ]
 
 
