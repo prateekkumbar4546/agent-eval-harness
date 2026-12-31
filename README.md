@@ -1927,10 +1927,79 @@ whether that objective suits the task, and it sees one accumulation
 window, not a length grouped sampler skewing which lengths share a
 step over time.
 
+## Logprob mismatch audit: the ratio is only as honest as its logprobs
+
+In RL post-training the rollout engine samples completions and logs a
+per token log probability for each sampled token. The trainer then
+recomputes log probabilities for the same tokens under its own copy of
+the policy, and the policy gradient ratio is built from the gap. When
+the engines agree, the gap is numeric noise. When they disagree,
+because of a stale weight sync, a sampler temperature or top-p the
+trainer does not assume, or a differently batched inference stack, the
+ratio stops being the ratio the algorithm thinks it is: tokens clip
+that should not, stale behaviour data trains as if current, and the
+loss still falls.
+
+`audit_logprob_mismatch` judges the claim from caller supplied paired
+logprobs. Each `RolloutSequence` carries the rollout logprobs, the
+trainer recomputed logprobs for the same tokens in the same order,
+the policy version and step that produced the rollout, and the
+temperature and top-p actually sampled with; the audit call carries
+the trainer version, step, and assumed sampling config. Per token,
+delta is trainer minus rollout logprob, so `exp(delta)` is the
+importance ratio. The audit reports mean, mean absolute, p95 absolute,
+and maximum absolute delta, two sampled token KL estimates (k1, the
+mean of `-delta`, and k3, the mean of `exp(delta) - 1 - delta`, never
+negative per token), the clipping fraction outside the ratio band
+`[1 - epsilon, 1 + epsilon]` split above and below the band, and
+sequence level drift: summed delta, mean absolute delta, and the
+share of sequences past the drift bound, with the worst sequences
+named. A version mismatch, a step lag past the bound, or a
+temperature or top-p disagreement fails the claim however small the
+logprob gap looks. Thin evidence and missing version, step, or
+sampling config on either side read `unknown`, because freshness that
+is not recorded cannot be proven from logprobs.
+
+```python
+from agent_eval import RolloutSequence, audit_logprob_mismatch
+
+rows = [RolloutSequence(
+    f"seq-{i}", (-2.0,) * 64, (-2.15,) * 64,
+    policy_version="policy-v42", policy_step=420,
+    temperature=1.0, top_p=0.95) for i in range(32)]
+summary = audit_logprob_mismatch(
+    "run", rows, trainer_policy_version="policy-v42",
+    trainer_policy_step=420, assumed_temperature=1.0,
+    assumed_top_p=0.95)
+print(summary.verdict)
+# mismatched: signed mean delta -0.1500, a systematic shift rather
+# than symmetric numeric noise
+```
+
+`examples/logprob_mismatch_audit.py` works seeded constructed
+batches of 32 sequences and 64 tokens each. Clean engines with small
+numeric noise read `aligned` at mean absolute delta 0.0063, p95
+0.0155, mean k3 KL estimate 0.000031, and clipping fraction 0.0000. A
+planted systematic shift of 0.15 nats reads `mismatched` at observed
+mean absolute delta 0.1398 and k3 0.010825 with every sequence
+drifted; a heavy tail with 8 percent of tokens off by 0.6 reads
+`mismatched` at clipping fraction 0.0742; half the sequences shifted
+up and half down reads `mismatched` even though the signed mean
+cancels; agreeing logprobs on a stale policy version, at the wrong
+temperature, or at the wrong top-p each read `mismatched` on
+provenance alone; and three sequences and unrecorded provenance both
+read `unknown`. Logprobs there are constructed; nothing ran a model
+or trained one. The audit sees sampled token logprobs only, so the KL
+numbers are estimates on sampled tokens, not full vocabulary
+divergences, it cannot say which engine is right when they disagree,
+and temperature and top-p are compared as recorded config rather
+than inferred, because sampled logprobs do not identify the sampler
+settings that produced them.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 137 seeded faults
+faults and check they are caught. `benchmark` runs 145 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2022,18 +2091,23 @@ microbatch means averaged equally over uneven microbatches, a
 padded denominator shrinking the gradient scale, a reported loss
 matching a different reduction than claimed, three sequences
 presented as proven unbiased reduction, equal lengths presented as
-proof of the reduction policy, and a clean token mean flagged as
-biased reduction.
+proof of the reduction policy, a clean token mean flagged as
+biased reduction, trainer logprobs shifted from rollout logprobs, a
+heavy tail of clipped rollout tokens called aligned, stale policy
+rollouts trained as current, rollout temperature and top-p different
+from the trainer assumption, three rollout sequences presented as
+proven aligned, unrecorded policy version presented as proven fresh,
+and clean rollout and trainer logprobs flagged as mismatched.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 137/137 caught
+seeded faults: 145/145 caught
 ```
 
-Current result: 137 of 137 caught. `benchmarks/seeded_faults.py` writes
+Current result: 145 of 145 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2184,7 +2258,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 850 tests
+Ran 927 tests
 
 OK
 ```
@@ -2197,7 +2271,9 @@ run contracts, prefix cache audit, effective context audit,
 batch invariance audit, judge bias audit, contamination audit,
 quantization audit, speculative decoding audit, gradient
 norm audit, checkpoint resume audit, gradient all-reduce and
-tensor sharding audit, leaderboard, seeded faults,
+tensor sharding audit, mixture of experts routing audit, loss
+reduction audit, logprob mismatch audit, leaderboard, seeded
+faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
@@ -2210,7 +2286,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.27.0},
+  version = {0.28.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

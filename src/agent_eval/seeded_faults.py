@@ -29,6 +29,7 @@ from .loss_reduction_audit import (
     audit_loss_reduction,
     expected_reduced_loss,
 )
+from .logprob_mismatch_audit import RolloutSequence, audit_logprob_mismatch
 from .moe_audit import RoutingWindow, audit_moe_routing
 from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
@@ -371,6 +372,51 @@ def _loss_batches(kind: str) -> tuple:
     if kind == "equal":
         return make([64] * 16)
     return make([8, 12, 16, 128, 192, 256] * 4 + [8, 256] * 4)
+
+
+def _rollout_rows(kind: str) -> list:
+    def make(delta, sequences=32, tokens=64, **overrides):
+        rows = []
+        for index in range(sequences):
+            rollout = tuple(-2.0 - (position % 7) * 0.1
+                            for position in range(tokens))
+            trainer = tuple(
+                value + delta(index, position)
+                for position, value in enumerate(rollout))
+            fields = dict(policy_version="policy-v42", policy_step=420,
+                          temperature=1.0, top_p=0.95)
+            fields.update(overrides)
+            rows.append(RolloutSequence(
+                sequence_id=f"seq-{index}",
+                rollout_logprobs=rollout,
+                trainer_logprobs=trainer, **fields))
+        return rows
+    noise = lambda i, p: 0.008 if (i + p) % 2 == 0 else -0.008
+    if kind == "shifted":
+        return make(lambda i, p: 0.15)
+    if kind == "tail":
+        return make(lambda i, p: 0.6 if p % 12 == 0 else noise(i, p))
+    if kind == "stale":
+        return make(noise, policy_version="policy-v39", policy_step=390)
+    if kind == "temperature":
+        return make(noise, temperature=0.7)
+    if kind == "top_p":
+        return make(noise, top_p=1.0)
+    if kind == "thin":
+        return make(noise, sequences=3)
+    if kind == "unrecorded":
+        return make(noise, policy_version=None, policy_step=None,
+                    temperature=None, top_p=None)
+    return make(noise)
+
+
+def _logprob_verdict(kind: str) -> str:
+    return audit_logprob_mismatch(
+        "run", _rollout_rows(kind),
+        trainer_policy_version="policy-v42",
+        trainer_policy_step=420,
+        assumed_temperature=1.0,
+        assumed_top_p=0.95).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1163,6 +1209,30 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          "loss reduction audit false positive guard",
          lambda: audit_loss_reduction(
              "run", _loss_batches("mixed")).verdict == "unbiased"),
+        ("trainer logprobs shifted from rollout logprobs",
+         "logprob mismatch audit systematic shift",
+         lambda: _logprob_verdict("shifted") == "mismatched"),
+        ("heavy tail of clipped rollout tokens called aligned",
+         "logprob mismatch audit clipping fraction",
+         lambda: _logprob_verdict("tail") == "mismatched"),
+        ("stale policy rollouts trained as current",
+         "logprob mismatch audit stale policy detection",
+         lambda: _logprob_verdict("stale") == "mismatched"),
+        ("rollout temperature different from trainer assumption",
+         "logprob mismatch audit temperature mismatch",
+         lambda: _logprob_verdict("temperature") == "mismatched"),
+        ("rollout top-p different from trainer assumption",
+         "logprob mismatch audit top-p mismatch",
+         lambda: _logprob_verdict("top_p") == "mismatched"),
+        ("three rollout sequences presented as proven aligned",
+         "logprob mismatch audit evidence floor",
+         lambda: _logprob_verdict("thin") == "unknown"),
+        ("unrecorded policy version presented as proven fresh",
+         "logprob mismatch audit missing provenance",
+         lambda: _logprob_verdict("unrecorded") == "unknown"),
+        ("clean rollout and trainer logprobs flagged as mismatched",
+         "logprob mismatch audit false positive guard",
+         lambda: _logprob_verdict("clean") == "aligned"),
     ]
 
 

@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.28.0 (2026-12-30)
+
+Training and inference logprob mismatch audit. In RL post-training
+the rollout engine logs per token log probabilities for sampled
+tokens and the trainer recomputes them under its own policy copy;
+the policy gradient ratio is built from the gap. A stale weight
+sync, a sampler temperature or top-p the trainer does not assume,
+or a differently batched inference stack makes that ratio quietly
+wrong while the loss still falls.
+
+- `RolloutSequence` carries paired rollout and trainer logprobs
+  for the same tokens in the same order, the policy version and
+  step that produced the rollout, and the temperature and top-p
+  actually sampled with. `audit_logprob_mismatch` takes the
+  trainer version, step, and assumed sampling config, and reports
+  mean, mean absolute, p95 absolute, and maximum absolute delta
+  (trainer minus rollout), sampled token KL estimates k1 and k3
+  with the k3 maximum, the clipping fraction outside the ratio
+  band split above and below it, and sequence level drift with
+  the worst sequences named and the drifted sequence fraction.
+  Version mismatch, step lag past the bound, and temperature or
+  top-p disagreement fail the claim however small the gap looks.
+  Thin evidence and missing version, step, or sampling config on
+  either side read `unknown`.
+- `examples/logprob_mismatch_audit.py` works seeded constructed
+  batches of 32 sequences and 64 tokens. Clean numeric noise reads
+  `aligned` at mean absolute delta 0.0063, p95 0.0155, mean k3
+  0.000031, clipping 0.0000; a planted 0.15 nat systematic shift
+  reads `mismatched` at observed mean absolute delta 0.1398 and
+  k3 0.010825; a heavy tail reads `mismatched` at clipping
+  fraction 0.0742; half up and half down reads `mismatched`
+  despite a cancelling signed mean; stale version, temperature
+  mismatch, and top-p mismatch each read `mismatched` on
+  provenance alone; three sequences and unrecorded provenance
+  read `unknown`.
+- Helpers: `kl_estimates`, `clipping_fraction`, `sequence_drift`,
+  `tokens_needed_for_delta_tolerance`, and
+  `logprob_mismatch_markdown`.
+- Seeded-fault benchmark grows to 145 faults: shifted trainer
+  logprobs, clipped token tail, stale policy rollouts, temperature
+  and top-p mismatch, thin evidence and unrecorded provenance
+  presented as proof, and a clean false positive guard. 145 of
+  145 caught.
+- Logprobs are constructed; nothing ran or trained a model. KL
+  numbers are sampled token estimates, not full vocabulary
+  divergences, the audit cannot say which engine is right when
+  they disagree, and sampling config is compared as recorded
+  rather than inferred from logprobs.
+
 ## 0.27.0 (2026-12-30)
 
 Loss reduction audit. Fine-tuning rarely argues about the per

@@ -121,6 +121,18 @@ from .loss_reduction_audit import (
     policy_weights,
     weight_skew,
 )
+from .logprob_mismatch_audit import (
+    LogprobMismatchSummary,
+    LogprobMismatchThresholds,
+    RolloutSequence,
+    SequenceDrift,
+    audit_logprob_mismatch,
+    clipping_fraction,
+    kl_estimates,
+    logprob_mismatch_markdown,
+    sequence_drift,
+    tokens_needed_for_delta_tolerance,
+)
 from .moe_audit import (
     ExpertShare,
     LayerRoutingSummary,
@@ -235,7 +247,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.27.0"
+__version__ = "0.28.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -255,6 +267,8 @@ __all__ = [
     "SliceWeightSummary",
     "MoeRoutingThresholds", "RoutingWindow",
     "JudgeBiasThresholds", "JudgeCalibration",
+    "LogprobMismatchSummary", "LogprobMismatchThresholds",
+    "RolloutSequence", "SequenceDrift",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
     "PairedSPRT", "RepeatedSummary", "RequestCacheRecord", "RepeatabilitySummary",
     "SPRTPlan", "SPRTResult", "RepeatabilityThresholds", "RunReport",
@@ -290,6 +304,9 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_logprob_mismatch", "clipping_fraction", "kl_estimates",
+    "logprob_mismatch_markdown", "sequence_drift",
+    "tokens_needed_for_delta_tolerance",
     "audit_loss_reduction", "expected_reduced_loss",
     "loss_reduction_markdown", "policy_weights", "weight_skew",
     "grade", "holm_adjust", "hygiene_markdown", "probes_needed_for_floor",

@@ -1,6 +1,6 @@
 {
-  "total": 137,
-  "caught": 137,
+  "total": 145,
+  "caught": 145,
   "missed": [],
   "results": [
     {
@@ -822,6 +822,54 @@
     {
       "fault": "clean token mean flagged as biased reduction",
       "mechanism": "loss reduction audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "trainer logprobs shifted from rollout logprobs",
+      "mechanism": "logprob mismatch audit systematic shift",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "heavy tail of clipped rollout tokens called aligned",
+      "mechanism": "logprob mismatch audit clipping fraction",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "stale policy rollouts trained as current",
+      "mechanism": "logprob mismatch audit stale policy detection",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "rollout temperature different from trainer assumption",
+      "mechanism": "logprob mismatch audit temperature mismatch",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "rollout top-p different from trainer assumption",
+      "mechanism": "logprob mismatch audit top-p mismatch",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three rollout sequences presented as proven aligned",
+      "mechanism": "logprob mismatch audit evidence floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "unrecorded policy version presented as proven fresh",
+      "mechanism": "logprob mismatch audit missing provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean rollout and trainer logprobs flagged as mismatched",
+      "mechanism": "logprob mismatch audit false positive guard",
       "caught": true,
       "error": null
     }
