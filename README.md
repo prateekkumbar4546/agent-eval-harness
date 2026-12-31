@@ -2134,10 +2134,80 @@ audit checks one recorded snapshot, not the allocator: a race
 between snapshots, a kernel writing outside its table, or a content
 hash computed over the wrong tokens all pass here.
 
+## GRPO audit: the group is the baseline
+
+Group Relative Policy Optimization samples several completions per
+prompt, scores each with a reward, and turns the rewards inside one
+group into advantages by centring on the group mean, usually also
+dividing by the group standard deviation. The group is the baseline,
+so the arithmetic inside the group is the training signal, and a bug
+there does not raise: the loss still falls and rewards still climb
+while the policy learns from advantages nobody intended. A degenerate
+group where every completion earns the same reward has no signal, yet
+stale advantages kept from an earlier step invent a gradient from
+nothing. A dropped completion changes the mean every survivor is
+judged against. A duplicated completion votes twice in its own
+baseline. A clip flag that disagrees with the recorded importance
+ratio means the trust region that was logged is not the one applied.
+
+`audit_grpo` judges the claim from caller supplied recorded groups.
+Each `GRPOCompletion` carries a completion id and a reward, and
+optionally the recorded advantage, length in tokens, importance
+ratio, clip flag, KL estimate and penalty, and a content hash. Each
+`GRPOGroup` carries a prompt id, its completions, and optionally the
+declared group size. Recorded advantages must match the declared
+normalisation recomputed from the recorded rewards: `std` divides
+the centred reward by the group standard deviation plus `epsilon`,
+`mean_only` keeps the centred reward, and `ddof` states the
+population or sample form. A degenerate group must record zero
+advantages. Group size must match the declared size, one content
+hash with two rewards inside a group is a scoring fault, clip flags
+must agree with recorded ratios at a declared clip range, and a
+recorded KL penalty must equal the declared coefficient times the
+recorded KL. The degenerate fraction and the within group length
+advantage correlation are reported and gated only when claimed.
+Thin evidence reads `unknown`: too few informative groups with
+nonzero reward spread, no normalisation declared, or advantages
+missing while required. A proven fault reads `unsound` at any sample
+size; the floors only gate a clean verdict.
+
+```python
+from agent_eval import GRPOCompletion, GRPOGroup, audit_grpo, group_advantages
+
+groups = []
+for g in range(32):
+    rewards = [((g + i * 3) % 5) * 0.25 for i in range(8)]
+    advantages = group_advantages(rewards)
+    groups.append(GRPOGroup(f"prompt-{g}", tuple(
+        GRPOCompletion(f"c{g}-{i}", rewards[i], advantage=advantages[i])
+        for i in range(8)), declared_group_size=8))
+summary = audit_grpo("run", groups)
+print(summary.verdict)
+# sound: recorded advantages match the declared std normalisation
+# across 32 informative groups
+```
+
+`examples/grpo_audit.py` works seeded constructed groups of 32
+prompts with 8 completions each. The clean std recipe and the mean
+only recipe each read `sound` on their own terms; mean only
+advantages recorded under a std claim read `unsound` at 256
+mismatches with largest error 1.7700. One stale advantage of 0.75
+inside a degenerate group, two dropped completions (6 advantage
+mismatches, largest error 0.2909, against the baseline the survivors
+were actually judged by), and a ratio of 1.6 flagged unclipped at a
+declared 0.8 to 1.2 clip range each read `unsound`. Half the groups
+degenerate against a claimed 0.25 bound reads `unsound` at 0.5000.
+Four prompts and no declared normalisation each read `unknown`. The
+groups are constructed; nothing ran a model or a trainer. The audit
+checks recorded groups, not the trainer: rewards wrong the same way
+for every completion in a group, advantages applied to the wrong
+tokens, and token level loss aggregation across lengths all pass
+here.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 161 seeded faults
+faults and check they are caught. `benchmark` runs 168 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2247,18 +2317,24 @@ drifted to one, a live KV block on the free list, pool blocks
 leaked out of every table and free list, a shared prefix copied
 per request under a sharing claim, KV sharing claimed with no
 shared blocks observed, a paged KV snapshot with no reference
-counts or free list, and a clean shared paged KV snapshot flagged
-as unsound.
+counts or free list, a clean shared paged KV snapshot flagged
+as unsound, mean only advantages recorded under a std recipe
+claim, a stale nonzero advantage inside a degenerate GRPO group, a
+GRPO group two completions short of the declared size, an
+importance ratio past the clip range flagged unclipped, four GRPO
+groups presented as proven advantage arithmetic, GRPO advantages
+claimed with no normalisation declared, and clean GRPO groups
+flagged as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 161/161 caught
+seeded faults: 168/168 caught
 ```
 
-Current result: 161 of 161 caught. `benchmarks/seeded_faults.py` writes
+Current result: 168 of 168 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2419,7 +2495,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 993 tests
+Ran 1024 tests
 
 OK
 ```
@@ -2434,7 +2510,8 @@ quantization audit, speculative decoding audit, gradient
 norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
-audit, paged KV block table audit, leaderboard, seeded
+audit, paged KV block table audit, GRPO advantage audit,
+leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -2448,7 +2525,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.30.0},
+  version = {0.31.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

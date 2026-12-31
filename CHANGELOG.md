@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.31.0 (2026-12-31)
+
+GRPO group-relative advantage audit. Group Relative Policy
+Optimization turns the rewards inside one sampled group into
+advantages by centring on the group mean, usually also dividing by
+the group standard deviation, so the group is the baseline and the
+arithmetic inside it is the training signal. A degenerate group
+with stale advantages, a dropped completion shifting the mean, a
+duplicated completion voting twice in its own baseline, or a clip
+flag that disagrees with the recorded ratio still trains, on a
+signal nobody declared.
+
+- `GRPOCompletion` carries a completion id and reward, plus
+  optional recorded advantage, length in tokens, importance ratio,
+  clip flag, KL estimate and penalty, and content hash.
+  `GRPOGroup` carries a prompt id, its completions, and an optional
+  declared group size. `audit_grpo` recomputes advantages under the
+  declared normalisation (`std` with `epsilon` in the denominator,
+  or `mean_only`, with `ddof` stating population or sample spread)
+  and reports informative and degenerate groups, the degenerate
+  fraction, advantage mismatches with the largest error, nonzero
+  advantages inside degenerate groups, group size mismatches,
+  duplicate completions and duplicate reward conflicts, invalid
+  ratios, clip flag mismatches at a declared clip range, KL penalty
+  mismatches at a declared coefficient, reward outliers, and the
+  within group length advantage correlation, with the worst groups
+  named. Degenerate fraction and length correlation are gated only
+  when claimed. Thin evidence (too few informative groups, no
+  normalisation declared, advantages missing while required) reads
+  `unknown`; a proven fault reads `unsound` at any sample size.
+- `examples/grpo_audit.py` works seeded constructed groups of 32
+  prompts with 8 completions each. Clean std and mean only recipes
+  read `sound`; mean only advantages under a std claim read
+  `unsound` at 256 mismatches, largest error 1.7700; one stale
+  advantage inside a degenerate group, two dropped completions, and
+  a ratio of 1.6 flagged unclipped each read `unsound`; half the
+  groups degenerate against a claimed 0.25 bound reads `unsound`
+  at 0.5000; four prompts and no declared normalisation read
+  `unknown`.
+- Helpers: `group_advantages`,
+  `groups_needed_for_fault_tolerance`, and `grpo_markdown`.
+- Seeded-fault benchmark grows to 168 faults: mean only advantages
+  under a std claim, a stale degenerate advantage, a short group,
+  an unclipped ratio past the range, thin and undeclared recipe
+  claims, and a clean false positive guard. 168 of 168 caught.
+- Groups are constructed; nothing ran a model or a trainer. The
+  audit checks recorded groups, not the trainer, so rewards wrong
+  the same way for every completion in a group, advantages applied
+  to the wrong tokens, and token level loss aggregation across
+  lengths pass here.
+
 ## 0.30.0 (2026-12-31)
 
 Paged KV block table audit. Paged attention names each request

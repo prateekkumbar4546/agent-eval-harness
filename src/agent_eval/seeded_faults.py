@@ -24,6 +24,7 @@ from .graders import grade
 from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
+from .grpo_audit import GRPOCompletion, GRPOGroup, audit_grpo, group_advantages
 from .judge_bias import PairwiseJudgement, audit_judge_bias
 from .loss_reduction_audit import (
     LossBatch,
@@ -531,6 +532,47 @@ def _paged_kv_verdict(kind: str) -> str:
     if kind == "unrecorded":
         overrides.update(free_block_ids=None, refcounts=None)
     return audit_paged_kv("run", tables, **overrides).verdict
+
+
+def _grpo_groups(kind: str) -> list[GRPOGroup]:
+    groups = []
+    for index in range(32):
+        if kind in ("degenerate", "thin_degenerate") and index < 16:
+            rewards = [1.0] * 8
+        else:
+            rewards = [((index + i * 3) % 5) * 0.25 for i in range(8)]
+            if len(set(rewards)) == 1:
+                rewards[0] += 0.25
+        advantages = group_advantages(
+            rewards, "mean_only" if kind == "wrong_recipe" else "std")
+        members = []
+        for i in range(8):
+            advantage = advantages[i]
+            if kind == "degenerate" and index == 0 and i == 0:
+                advantage = 0.75
+            members.append(GRPOCompletion(
+                f"prompt-{index}-sample-{i}", rewards[i],
+                advantage=advantage, ratio=1.0, clipped=False,
+                content_hash=f"prompt-{index}-text-{i}"))
+        if kind == "short" and index == 0:
+            members = members[:6]
+        if kind == "unclipped" and index == 0:
+            members[0] = replace(members[0], ratio=1.6, clipped=False)
+        groups.append(GRPOGroup(
+            f"prompt-{index}", tuple(members), declared_group_size=8))
+    return groups
+
+
+def _grpo_verdict(kind: str) -> str:
+    groups = _grpo_groups(kind)
+    if kind == "thin":
+        groups = groups[:4]
+    overrides: dict[str, Any] = {}
+    if kind == "unclipped":
+        overrides["clip_range"] = (0.8, 1.2)
+    if kind == "undeclared":
+        overrides["normalisation"] = None
+    return audit_grpo("run", groups, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1395,6 +1437,27 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean shared paged KV snapshot flagged as unsound",
          "paged KV audit false positive guard",
          lambda: _paged_kv_verdict("clean") == "sound"),
+        ("mean only advantages recorded under a std recipe claim",
+         "GRPO audit advantage recomputation",
+         lambda: _grpo_verdict("wrong_recipe") == "unsound"),
+        ("stale nonzero advantage inside a degenerate GRPO group",
+         "GRPO audit degenerate group signal",
+         lambda: _grpo_verdict("degenerate") == "unsound"),
+        ("GRPO group two completions short of the declared size",
+         "GRPO audit group size accounting",
+         lambda: _grpo_verdict("short") == "unsound"),
+        ("importance ratio past the clip range flagged unclipped",
+         "GRPO audit clip flag agreement",
+         lambda: _grpo_verdict("unclipped") == "unsound"),
+        ("four GRPO groups presented as proven advantage arithmetic",
+         "GRPO audit informative group floor",
+         lambda: _grpo_verdict("thin") == "unknown"),
+        ("GRPO advantages claimed with no normalisation declared",
+         "GRPO audit recipe provenance",
+         lambda: _grpo_verdict("undeclared") == "unknown"),
+        ("clean GRPO groups flagged as unsound",
+         "GRPO audit false positive guard",
+         lambda: _grpo_verdict("clean") == "sound"),
     ]
 
 

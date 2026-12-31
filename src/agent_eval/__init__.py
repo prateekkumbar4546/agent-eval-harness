@@ -169,6 +169,17 @@ from .paged_kv_audit import (
     paged_kv_markdown,
     shared_blocks_needed_for_fault_tolerance,
 )
+from .grpo_audit import (
+    GRPOCompletion,
+    GRPOGroup,
+    GRPOGroupSummary,
+    GRPOSummary,
+    GRPOThresholds,
+    audit_grpo,
+    group_advantages,
+    groups_needed_for_fault_tolerance,
+    grpo_markdown,
+)
 from .pareto import ParetoEntry, ParetoSummary, ParetoTradeoff, pareto_markdown, summarise_pareto
 from .quantization_audit import (
     QuantizationSliceSummary,
@@ -331,6 +342,8 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_grpo", "group_advantages",
+    "groups_needed_for_fault_tolerance", "grpo_markdown",
     "audit_paged_kv", "blocks_needed", "paged_kv_markdown",
     "shared_blocks_needed_for_fault_tolerance",
     "audit_packing", "boundaries_needed_for_leak_tolerance",

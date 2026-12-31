@@ -1,6 +1,6 @@
 {
-  "total": 161,
-  "caught": 161,
+  "total": 168,
+  "caught": 168,
   "missed": [],
   "results": [
     {
@@ -966,6 +966,48 @@
     {
       "fault": "clean shared paged KV snapshot flagged as unsound",
       "mechanism": "paged KV audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "mean only advantages recorded under a std recipe claim",
+      "mechanism": "GRPO audit advantage recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "stale nonzero advantage inside a degenerate GRPO group",
+      "mechanism": "GRPO audit degenerate group signal",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "GRPO group two completions short of the declared size",
+      "mechanism": "GRPO audit group size accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "importance ratio past the clip range flagged unclipped",
+      "mechanism": "GRPO audit clip flag agreement",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "four GRPO groups presented as proven advantage arithmetic",
+      "mechanism": "GRPO audit informative group floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "GRPO advantages claimed with no normalisation declared",
+      "mechanism": "GRPO audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean GRPO groups flagged as unsound",
+      "mechanism": "GRPO audit false positive guard",
       "caught": true,
       "error": null
     }
