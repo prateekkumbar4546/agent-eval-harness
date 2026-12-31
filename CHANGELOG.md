@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.30.0 (2026-12-31)
+
+Paged KV block table audit. Paged attention names each request
+key-value cache through a block table, sharing a prompt prefix
+means several tables name the same physical blocks, copy-on-write
+and reference counts decide when a block is safe to reuse, and the
+free list plus the tables must account for the whole pool. A block
+freed under a live table, a shared block left writable, or a
+reference count that drifts still serves traffic, over a stranger
+cache or a shrinking pool.
+
+- `BlockTable` carries a request id, token count, physical block
+  ids in logical order, and optional per block content hashes and
+  writable flags. `audit_paged_kv` takes the declared block size
+  and pool size plus recorded free list and reference counts, and
+  reports distinct and shared blocks, shared references, largest
+  reference count, pool utilisation, internal fragmentation,
+  duplicate blocks inside a table, table length mismatches,
+  writable shared and writable sealed blocks, content hash
+  conflicts, unshared duplicate hashes, reference count mismatches
+  with the largest error, free list duplicates and overlap, and
+  unaccounted pool blocks, with the worst requests named. Prefix
+  sharing and fragmentation bounds are gated only when claimed.
+  Thin evidence (too few requests, sharing claimed with too few
+  shared blocks) and missing artifacts (geometry, reference
+  counts, free list, full block hashes under a sharing claim) read
+  `unknown`; a proven fault reads `unsound` at any sample size.
+  Callers who cannot record reference counts or a free list can
+  scope those out explicitly, and the clean reason says so.
+- `examples/paged_kv_audit.py` works seeded constructed snapshots
+  of 32 requests sharing a twelve block prefix at block size 16.
+  Clean reads `sound` at 242 distinct blocks, pool utilisation
+  0.7908, internal fragmentation 0.0290; no sharing with none
+  claimed also reads `sound`. A writable shared prefix (384
+  references), a reference count drifted from 32 to 1, a live
+  block on the free list, ten leaked pool blocks, a duplicated
+  block, an overlong table, a hash conflict, and a copied prefix
+  block each read `unsound`; four requests, sharing claimed with
+  none observed, and missing artifacts read `unknown`.
+- Helpers: `blocks_needed`,
+  `shared_blocks_needed_for_fault_tolerance`, and
+  `paged_kv_markdown`.
+- Seeded-fault benchmark grows to 161 faults: writable shared
+  prefix blocks, a drifted shared reference count, a live block
+  on the free list, leaked pool blocks, a copied prefix under a
+  sharing claim, sharing claimed with none observed, missing
+  reference counts and free list, and a clean false positive
+  guard. 161 of 161 caught.
+- Snapshots are constructed; nothing ran a model or a server. The
+  audit checks recorded tables, not the allocator, so races
+  between snapshots and kernels writing outside their table pass;
+  the reference count model assumes the tables are every holder.
+
 ## 0.29.0 (2026-12-31)
 
 Sequence packing isolation audit. Packing concatenates documents

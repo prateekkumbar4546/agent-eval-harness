@@ -159,6 +159,16 @@ from .packing_audit import (
     expected_position_ids,
     packing_markdown,
 )
+from .paged_kv_audit import (
+    BlockTable,
+    BlockTableSummary,
+    PagedKVSummary,
+    PagedKVThresholds,
+    audit_paged_kv,
+    blocks_needed,
+    paged_kv_markdown,
+    shared_blocks_needed_for_fault_tolerance,
+)
 from .pareto import ParetoEntry, ParetoSummary, ParetoTradeoff, pareto_markdown, summarise_pareto
 from .quantization_audit import (
     QuantizationSliceSummary,
@@ -260,7 +270,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.29.0"
+__version__ = "0.30.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -281,6 +291,8 @@ __all__ = [
     "MoeRoutingThresholds", "RoutingWindow",
     "JudgeBiasThresholds", "JudgeCalibration",
     "LogprobMismatchSummary", "LogprobMismatchThresholds",
+    "BlockTable", "BlockTableSummary", "PagedKVSummary",
+    "PagedKVThresholds",
     "ATTENTION_MODES", "PackedSequence", "PackingSequenceSummary",
     "PackingSummary", "PackingThresholds",
     "RolloutSequence", "SequenceDrift",
@@ -319,6 +331,8 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_paged_kv", "blocks_needed", "paged_kv_markdown",
+    "shared_blocks_needed_for_fault_tolerance",
     "audit_packing", "boundaries_needed_for_leak_tolerance",
     "document_segments", "expected_cu_seqlens",
     "expected_position_ids", "packing_markdown",

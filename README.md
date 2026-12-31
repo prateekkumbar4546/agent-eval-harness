@@ -2064,10 +2064,80 @@ leak, and only a forward pass comparison catches that. It also
 cannot tell whether a document was truncated to fit the pack or
 whether document ids were assigned correctly upstream.
 
+## Paged KV audit: shared cache is a claim about every table
+
+Paged attention stores each request key-value cache in fixed size
+physical blocks named by a per request block table. Sharing a prompt
+prefix means several tables name the same physical blocks,
+copy-on-write protects a shared block one request wants to extend,
+reference counts decide when a block returns to the free list, and
+the free list plus the tables must account for the whole pool. Each
+piece fails quietly: a block freed while another request still names
+it gets handed to a new request that overwrites it, a shared block
+left writable is appended to in place under every reader, and a
+reference count that drifts up leaks capacity while one that drifts
+down frees live cache. Answers get worse or the pool starves, and
+nothing raises.
+
+`audit_paged_kv` judges the claim from a caller supplied snapshot.
+Each `BlockTable` carries a request id, a token count, physical
+`block_ids` in logical order, and optionally a content hash and a
+writable flag per logical block. Table length must match the token
+count at the declared block size; a block named twice in one table,
+a shared or full block marked writable, one physical block carrying
+two content hashes, reference counts that disagree with the tables,
+a free list that overlaps the tables or repeats a block, and pool
+blocks in neither place each read `unsound`. With
+`claim_prefix_sharing`, one content hash on full blocks must resolve
+to one physical block, so a prefix copied per request breaks the
+claim it was sold under; without the claim it is only reported.
+Internal fragmentation is reported and gated only when the caller
+claims a bound. Thin evidence reads `unknown`: too few requests,
+sharing claimed but too few shared blocks observed, or a missing
+artifact the claim needs, from block size and pool size to reference
+counts, the free list, and full block hashes. A proven fault reads
+`unsound` at any sample size; the floors only gate a clean verdict.
+
+```python
+from agent_eval import BlockTable, audit_paged_kv
+
+rows = [BlockTable(f"request-{i}", 200, tuple(range(12)) + (12 + i,),
+                   content_hashes=tuple(f"prefix-{j}" for j in range(12)) + (None,),
+                   writable=(False,) * 12 + (True,)) for i in range(32)]
+summary = audit_paged_kv(
+    "run", rows, block_size=16, total_blocks=108,
+    free_block_ids=list(range(44, 108)),
+    refcounts={**{b: 32 for b in range(12)},
+               **{12 + i: 1 for i in range(32)}},
+    require_sharing=True, claim_prefix_sharing=True)
+print(summary.verdict)
+# sound: 12 shared prefix blocks, 44 distinct blocks, counts and
+# pool accounting match the tables
+```
+
+`examples/paged_kv_audit.py` works seeded constructed snapshots of
+32 requests sharing a twelve block prefix at block size 16. The
+clean snapshot reads `sound` at 242 distinct blocks, pool
+utilisation 0.7908, and internal fragmentation 0.0290, and so does
+the same traffic with no sharing when none is claimed. A shared
+prefix left writable reads `unsound` at 384 writable shared
+references; a shared block reference count drifted from 32 to 1
+reads `unsound` with largest error 31; a live block on the free
+list, ten leaked pool blocks, one block named twice in a table, a
+table longer than its token count, one shared block carrying two
+content hashes, and a prefix block copied instead of shared each
+read `unsound`. Four requests, sharing claimed with none observed,
+and missing reference counts and free list each read `unknown`, and
+a claimed fragmentation bound of 0.01 is missed at 0.0290. The
+snapshots are constructed; nothing ran a model or a server. The
+audit checks one recorded snapshot, not the allocator: a race
+between snapshots, a kernel writing outside its table, or a content
+hash computed over the wrong tokens all pass here.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 153 seeded faults
+faults and check they are caught. `benchmark` runs 161 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2171,17 +2241,24 @@ packed document left supervised, cu_seqlens spanning a whole pack of
 documents, packed documents missing their end of sequence token, one
 document per pack presented as proven isolation, packed isolation
 claimed with no attention mode declared, three packs presented as
-proven isolation, and clean isolated packs flagged as leaky.
+proven isolation, clean isolated packs flagged as leaky, shared
+KV prefix blocks left writable, a shared KV block reference count
+drifted to one, a live KV block on the free list, pool blocks
+leaked out of every table and free list, a shared prefix copied
+per request under a sharing claim, KV sharing claimed with no
+shared blocks observed, a paged KV snapshot with no reference
+counts or free list, and a clean shared paged KV snapshot flagged
+as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 153/153 caught
+seeded faults: 161/161 caught
 ```
 
-Current result: 153 of 153 caught. `benchmarks/seeded_faults.py` writes
+Current result: 161 of 161 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2259,6 +2336,16 @@ in a grader, and the benchmark names it.
   half-cached prompts with fully cached ones. It flags when cache
   state can explain a headline; it does not estimate what the
   latency would have been with matched cache state.
+- The paged KV audit checks one recorded snapshot of block
+  tables, not the allocator, so a race that frees and reallocates
+  a block between snapshots, a kernel writing outside the table
+  it was handed, or a content hash computed over the wrong
+  tokens all pass. Its reference count model assumes the tables
+  are every holder and cached but unreferenced blocks sit on the
+  free list with a count of zero; a stack that counts a cache
+  index as a holder must record counts on that basis or scope
+  the claim down. Internal fragmentation is logical waste summed
+  over tables, so a shared final block counts once per holder.
 - The effective context audit treats probes inside a cell as
   independent draws and depth buckets as equal width in prompt
   fraction. A suite that reuses one document with the needle moved
@@ -2332,7 +2419,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 961 tests
+Ran 993 tests
 
 OK
 ```
@@ -2347,7 +2434,7 @@ quantization audit, speculative decoding audit, gradient
 norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
-audit, leaderboard, seeded
+audit, paged KV block table audit, leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -2361,7 +2448,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.29.0},
+  version = {0.30.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

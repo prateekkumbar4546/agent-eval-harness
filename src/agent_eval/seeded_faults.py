@@ -9,6 +9,8 @@ reported by name. This measures the harness, not any agent.
 from __future__ import annotations
 
 import json
+from collections import Counter
+from dataclasses import replace
 from typing import Any, Callable
 
 from .allreduce_audit import RankGradient, audit_allreduce
@@ -31,8 +33,9 @@ from .loss_reduction_audit import (
 )
 from .logprob_mismatch_audit import RolloutSequence, audit_logprob_mismatch
 from .moe_audit import RoutingWindow, audit_moe_routing
-from .packing_audit import PackedSequence, audit_packing
 from .models import AgentResult, Suite, Task, ToolCall
+from .packing_audit import PackedSequence, audit_packing
+from .paged_kv_audit import BlockTable, audit_paged_kv
 from .pareto import summarise_pareto
 from .quantization_audit import QuantizedProbe, audit_quantization
 from .regression import GateConfig, compare_reports
@@ -466,6 +469,68 @@ def _packing_verdict(kind: str) -> str:
     if kind == "undeclared":
         overrides = {}
     return audit_packing("run", _packing_rows(kind), **overrides).verdict
+
+
+def _paged_kv_tables(shared: bool = True, requests: int = 32) -> list[BlockTable]:
+    tables = []
+    next_block = 12 if shared else 0
+    for index in range(requests):
+        tokens = 12 * 16 + 20 + (index * 37) % 160
+        needed = -(-tokens // 16)
+        private_count = needed - 12 if shared else needed
+        private = list(range(next_block, next_block + private_count))
+        next_block += private_count
+        if shared:
+            block_ids = list(range(12)) + private
+            hashes = [f"prefix-{i}" for i in range(12)]
+        else:
+            block_ids = private
+            hashes = []
+        for position in range(len(hashes), needed):
+            full = (position + 1) * 16 <= tokens
+            hashes.append(f"request-{index}-block-{position}"
+                          if full else None)
+        writable = [False] * needed
+        if tokens % 16:
+            writable[-1] = True
+        tables.append(BlockTable(
+            request_id=f"request-{index}", token_count=tokens,
+            block_ids=tuple(block_ids), content_hashes=tuple(hashes),
+            writable=tuple(writable)))
+    return tables
+
+
+def _paged_kv_verdict(kind: str) -> str:
+    tables = _paged_kv_tables(shared=kind != "unshared")
+    if kind == "writable":
+        tables = [replace(table, writable=tuple(
+            [True] * 12 + list(table.writable[12:])))
+            for table in tables]
+    if kind == "copied":
+        fresh = max(block for table in tables
+                    for block in table.block_ids) + 1
+        tables[0] = replace(
+            tables[0], block_ids=(fresh,) + tables[0].block_ids[1:])
+    references: Counter = Counter()
+    for table in tables:
+        references.update(table.block_ids)
+    distinct = set(references)
+    total = max(distinct) + 1 + 64
+    free = [block for block in range(total) if block not in distinct]
+    refcounts = dict(references)
+    if kind == "refcount":
+        refcounts[0] = 1
+    if kind == "free_overlap":
+        free = free + [0]
+    if kind == "leaked":
+        free = free[:-10]
+    overrides: dict[str, Any] = dict(
+        block_size=16, total_blocks=total, free_block_ids=free,
+        refcounts=refcounts, require_sharing=True,
+        claim_prefix_sharing=True)
+    if kind == "unrecorded":
+        overrides.update(free_block_ids=None, refcounts=None)
+    return audit_paged_kv("run", tables, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1306,6 +1371,30 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean isolated packs flagged as leaky",
          "packing audit false positive guard",
          lambda: _packing_verdict("clean") == "isolated"),
+        ("shared KV prefix blocks left writable",
+         "paged KV audit copy-on-write protection",
+         lambda: _paged_kv_verdict("writable") == "unsound"),
+        ("shared KV block reference count drifted to one",
+         "paged KV audit reference count matching",
+         lambda: _paged_kv_verdict("refcount") == "unsound"),
+        ("live KV block on the free list",
+         "paged KV audit free list overlap",
+         lambda: _paged_kv_verdict("free_overlap") == "unsound"),
+        ("pool blocks leaked out of every table and free list",
+         "paged KV audit pool accounting",
+         lambda: _paged_kv_verdict("leaked") == "unsound"),
+        ("shared prefix copied per request under a sharing claim",
+         "paged KV audit prefix sharing claim",
+         lambda: _paged_kv_verdict("copied") == "unsound"),
+        ("KV sharing claimed with no shared blocks observed",
+         "paged KV audit sharing floor",
+         lambda: _paged_kv_verdict("unshared") == "unknown"),
+        ("paged KV snapshot with no reference counts or free list",
+         "paged KV audit missing artifacts",
+         lambda: _paged_kv_verdict("unrecorded") == "unknown"),
+        ("clean shared paged KV snapshot flagged as unsound",
+         "paged KV audit false positive guard",
+         lambda: _paged_kv_verdict("clean") == "sound"),
     ]
 
 

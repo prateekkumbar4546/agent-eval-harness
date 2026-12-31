@@ -1,6 +1,6 @@
 {
-  "total": 153,
-  "caught": 153,
+  "total": 161,
+  "caught": 161,
   "missed": [],
   "results": [
     {
@@ -918,6 +918,54 @@
     {
       "fault": "clean isolated packs flagged as leaky",
       "mechanism": "packing audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "shared KV prefix blocks left writable",
+      "mechanism": "paged KV audit copy-on-write protection",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "shared KV block reference count drifted to one",
+      "mechanism": "paged KV audit reference count matching",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "live KV block on the free list",
+      "mechanism": "paged KV audit free list overlap",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "pool blocks leaked out of every table and free list",
+      "mechanism": "paged KV audit pool accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "shared prefix copied per request under a sharing claim",
+      "mechanism": "paged KV audit prefix sharing claim",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "KV sharing claimed with no shared blocks observed",
+      "mechanism": "paged KV audit sharing floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "paged KV snapshot with no reference counts or free list",
+      "mechanism": "paged KV audit missing artifacts",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean shared paged KV snapshot flagged as unsound",
+      "mechanism": "paged KV audit false positive guard",
       "caught": true,
       "error": null
     }
