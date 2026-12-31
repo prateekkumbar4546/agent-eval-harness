@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.29.0 (2026-12-31)
+
+Sequence packing isolation audit. Packing concatenates documents
+into one training sequence, and it matches training on them
+separately only when attention, position ids, and labels all respect
+the boundaries inside the pack. A packer that never restarts
+positions, emits cu_seqlens for the whole pack, or copies labels
+from input ids still produces a falling loss and a full batch, while
+documents bleed into each other.
+
+- `PackedSequence` carries per token document ids (minus one for
+  padding), position ids, and labels, plus optional token ids and
+  cu_seqlens. `audit_packing` takes the declared attention mode
+  (`cu_seqlens`, `position_ids`, or `both`) and optional end and
+  beginning of sequence claims, and reports position errors with the
+  largest offset error, boundary label leaks, label and token
+  mismatches, interleaved document segments, merged and extra
+  cu_seqlens boundaries, missing separators, padding faults, and the
+  padding and supervised fractions, with the worst packs named. No
+  declared attention mode, a missing recorded artifact, separator
+  claims without token ids, no supervised tokens, and thin evidence
+  (too few packs or too few document boundaries, so one document per
+  pack proves nothing) read `unknown`. A proven leak reads `leaky`
+  at any sample size. Padding fill is gated only when claimed.
+- `examples/packing_audit.py` works seeded constructed packs of 16
+  sequences and four documents each. Clean packs and clean packs
+  with a prompt mask and padded suffix (padding fraction 0.0284)
+  read `isolated` across 48 boundaries with zero faults; positions
+  that never restart read `leaky` at 3,069 of 4,111 document tokens
+  wrong, largest offset error 230; boundary labels, merged
+  cu_seqlens, interleaving, missing end of sequence tokens, and
+  shifted labels each read `leaky`; one document per pack, an
+  undeclared attention mode, and three packs read `unknown`.
+- Helpers: `document_segments`, `expected_position_ids`,
+  `expected_cu_seqlens`, `boundaries_needed_for_leak_tolerance`, and
+  `packing_markdown`.
+- Seeded-fault benchmark grows to 153 faults: positions that never
+  restart, supervised boundary tokens, cu_seqlens spanning a pack,
+  missing end of sequence tokens, one document per pack and an
+  undeclared attention mode presented as proof, three packs
+  presented as proof, and a clean false positive guard. 153 of 153
+  caught.
+- Packs are constructed; nothing tokenised text or trained a model.
+  The audit checks recorded artifacts, not the kernel, so correct
+  cu_seqlens that attention ignores still leak; it cannot see
+  truncation to fit the pack or upstream document id mistakes.
+
 ## 0.28.0 (2026-12-30)
 
 Training and inference logprob mismatch audit. In RL post-training

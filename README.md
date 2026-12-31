@@ -1996,10 +1996,78 @@ and temperature and top-p are compared as recorded config rather
 than inferred, because sampled logprobs do not identify the sampler
 settings that produced them.
 
+## Sequence packing audit: packed is not the same as isolated
+
+Packing concatenates several documents into one training sequence so
+no compute is wasted on padding. It matches training on the documents
+separately only when three isolations hold at every boundary inside
+the pack: attention must not cross it (a varlen kernel enforces this
+from `cu_seqlens`, some stacks from restarted `position_ids`),
+position ids must restart at zero for each document, and the first
+token of each document after the first must be masked out of the
+labels, because the shifted loss otherwise predicts it from the last
+token of the previous document. Each failure is quiet: a packer that
+never restarts positions, emits `cu_seqlens` for the whole pack, or
+copies labels straight from input ids still produces a falling loss
+and a full batch.
+
+`audit_packing` judges the claim from caller supplied packs. Each
+`PackedSequence` carries per token `document_ids` (`-1` for padding),
+`position_ids`, and `labels` (`-100` masked), plus optional
+`token_ids` and `cu_seqlens`. The caller declares how attention
+isolation is enforced, `attention_mode="cu_seqlens"`,
+`"position_ids"`, or `"both"`; with no mode declared, or the recorded
+artifact missing, clean packs read `unknown`, because document ids
+alone do not prove what attention did. Position errors, boundary
+label leaks, label and token mismatches (the signature of labels
+shifted against the inputs), interleaved document segments, merged
+or extra `cu_seqlens` boundaries, missing end or beginning of
+sequence tokens where claimed, and padding that is not a masked
+suffix each read `leaky`. Padding fraction is reported and gated
+only when the caller claims a fill bound. Thin evidence reads
+`unknown`: too few packs, or too few document boundaries inside
+them, since packs holding one document each test no isolation at
+all. A proven leak reads `leaky` at any sample size; the floors only
+gate a clean verdict.
+
+```python
+from agent_eval import PackedSequence, audit_packing
+
+rows = [PackedSequence(
+    f"pack-{i}", (0,) * 50 + (1,) * 70,
+    tuple(range(50)) + tuple(range(70)),
+    tuple([7] * 50 + [-100] + [9] * 69),
+    cu_seqlens=(0, 120)) for i in range(16)]
+summary = audit_packing("run", rows, attention_mode="cu_seqlens")
+print(summary.verdict)
+# leaky: cu_seqlens merges all 16 document boundaries, so attention
+# crosses them however clean positions and labels look
+```
+
+`examples/packing_audit.py` works seeded constructed packs of 16
+sequences and four documents each, 48 boundaries per batch. Clean
+packs read `isolated`, and so do clean packs with a prompt mask and
+a padded suffix at padding fraction 0.0284, because both are training
+choices, not leaks. Positions that never restart read `leaky` at
+3,069 of 4,111 document tokens carrying the wrong position, largest
+offset error 230; boundary labels left supervised read `leaky` at 48
+of 48 document starts; `cu_seqlens` spanning the whole pack reads
+`leaky` at 48 merged boundaries; an interleaved document tail reads
+`leaky` at 16 reappearing segments; documents missing their end of
+sequence token read `leaky` at 64 of 64; labels shifted against the
+inputs read `leaky` with every boundary label exposed. One document
+per pack, an undeclared attention mode, and three packs each read
+`unknown`. The packs are constructed; nothing tokenised text or
+trained a model. The audit checks the recorded artifacts, not the
+kernel: correct `cu_seqlens` that the attention kernel ignores still
+leak, and only a forward pass comparison catches that. It also
+cannot tell whether a document was truncated to fit the pack or
+whether document ids were assigned correctly upstream.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 145 seeded faults
+faults and check they are caught. `benchmark` runs 153 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2097,17 +2165,23 @@ heavy tail of clipped rollout tokens called aligned, stale policy
 rollouts trained as current, rollout temperature and top-p different
 from the trainer assumption, three rollout sequences presented as
 proven aligned, unrecorded policy version presented as proven fresh,
-and clean rollout and trainer logprobs flagged as mismatched.
+clean rollout and trainer logprobs flagged as mismatched, packed
+positions that never restart at documents, the first token of each
+packed document left supervised, cu_seqlens spanning a whole pack of
+documents, packed documents missing their end of sequence token, one
+document per pack presented as proven isolation, packed isolation
+claimed with no attention mode declared, three packs presented as
+proven isolation, and clean isolated packs flagged as leaky.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 145/145 caught
+seeded faults: 153/153 caught
 ```
 
-Current result: 145 of 145 caught. `benchmarks/seeded_faults.py` writes
+Current result: 153 of 153 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2258,7 +2332,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 927 tests
+Ran 961 tests
 
 OK
 ```
@@ -2272,7 +2346,8 @@ batch invariance audit, judge bias audit, contamination audit,
 quantization audit, speculative decoding audit, gradient
 norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
-reduction audit, logprob mismatch audit, leaderboard, seeded
+reduction audit, logprob mismatch audit, sequence packing
+audit, leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -2286,7 +2361,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.28.0},
+  version = {0.29.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

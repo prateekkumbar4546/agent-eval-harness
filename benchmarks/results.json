@@ -1,6 +1,6 @@
 {
-  "total": 145,
-  "caught": 145,
+  "total": 153,
+  "caught": 153,
   "missed": [],
   "results": [
     {
@@ -870,6 +870,54 @@
     {
       "fault": "clean rollout and trainer logprobs flagged as mismatched",
       "mechanism": "logprob mismatch audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "packed positions that never restart at documents",
+      "mechanism": "packing audit position restart",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "first token of each packed document left supervised",
+      "mechanism": "packing audit boundary label masking",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "cu_seqlens spanning a whole pack of documents",
+      "mechanism": "packing audit merged boundaries",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "packed documents missing their end of sequence token",
+      "mechanism": "packing audit separator claim",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one document per pack presented as proven isolation",
+      "mechanism": "packing audit boundary floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "packed isolation claimed with no attention mode declared",
+      "mechanism": "packing audit attention provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three packs presented as proven isolation",
+      "mechanism": "packing audit sequence floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean isolated packs flagged as leaky",
+      "mechanism": "packing audit false positive guard",
       "caught": true,
       "error": null
     }

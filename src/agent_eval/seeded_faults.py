@@ -31,6 +31,7 @@ from .loss_reduction_audit import (
 )
 from .logprob_mismatch_audit import RolloutSequence, audit_logprob_mismatch
 from .moe_audit import RoutingWindow, audit_moe_routing
+from .packing_audit import PackedSequence, audit_packing
 from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
 from .quantization_audit import QuantizedProbe, audit_quantization
@@ -417,6 +418,54 @@ def _logprob_verdict(kind: str) -> str:
         trainer_policy_step=420,
         assumed_temperature=1.0,
         assumed_top_p=0.95).verdict
+
+
+def _packing_rows(kind: str) -> list[PackedSequence]:
+    rows = []
+    packs = 3 if kind == "thin" else 16
+    for index in range(packs):
+        lengths = [60] if kind == "single" else [50, 70, 60, 80]
+        document_ids: list[int] = []
+        token_ids: list[int] = []
+        for doc, length in enumerate(lengths):
+            document_ids.extend([doc] * length)
+            tokens = [100 + doc] * length
+            tokens[-1] = 99 if kind == "missing_eos" else 2
+            token_ids.extend(tokens)
+        starts = []
+        offset = 0
+        for length in lengths:
+            starts.append(offset)
+            offset += length
+        if kind == "continuous":
+            position_ids = list(range(offset))
+        else:
+            position_ids = []
+            for length in lengths:
+                position_ids.extend(range(length))
+        labels = list(token_ids)
+        for start in starts[1:]:
+            if kind != "boundary_labels":
+                labels[start] = -100
+        cu_seqlens = ((0, offset) if kind == "merged_cu"
+                      else tuple(starts + [offset]))
+        rows.append(PackedSequence(
+            sequence_id=f"pack-{index}",
+            document_ids=tuple(document_ids),
+            position_ids=tuple(position_ids),
+            labels=tuple(labels),
+            token_ids=tuple(token_ids),
+            cu_seqlens=cu_seqlens))
+    return rows
+
+
+def _packing_verdict(kind: str) -> str:
+    overrides: dict[str, Any] = {"attention_mode": "both"}
+    if kind == "missing_eos":
+        overrides.update(require_eos=True, eos_token_id=2)
+    if kind == "undeclared":
+        overrides = {}
+    return audit_packing("run", _packing_rows(kind), **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1233,6 +1282,30 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean rollout and trainer logprobs flagged as mismatched",
          "logprob mismatch audit false positive guard",
          lambda: _logprob_verdict("clean") == "aligned"),
+        ("packed positions that never restart at documents",
+         "packing audit position restart",
+         lambda: _packing_verdict("continuous") == "leaky"),
+        ("first token of each packed document left supervised",
+         "packing audit boundary label masking",
+         lambda: _packing_verdict("boundary_labels") == "leaky"),
+        ("cu_seqlens spanning a whole pack of documents",
+         "packing audit merged boundaries",
+         lambda: _packing_verdict("merged_cu") == "leaky"),
+        ("packed documents missing their end of sequence token",
+         "packing audit separator claim",
+         lambda: _packing_verdict("missing_eos") == "leaky"),
+        ("one document per pack presented as proven isolation",
+         "packing audit boundary floor",
+         lambda: _packing_verdict("single") == "unknown"),
+        ("packed isolation claimed with no attention mode declared",
+         "packing audit attention provenance",
+         lambda: _packing_verdict("undeclared") == "unknown"),
+        ("three packs presented as proven isolation",
+         "packing audit sequence floor",
+         lambda: _packing_verdict("thin") == "unknown"),
+        ("clean isolated packs flagged as leaky",
+         "packing audit false positive guard",
+         lambda: _packing_verdict("clean") == "isolated"),
     ]
 
 
