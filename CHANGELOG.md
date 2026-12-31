@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.27.0 (2026-12-30)
+
+Loss reduction audit. Fine-tuning rarely argues about the per
+token loss; it argues, usually by accident, about the reduction.
+Token mean, sequence mean, equal microbatch averaging during
+gradient accumulation, and a padded denominator each optimise a
+different objective, and the quiet failure is claiming one
+objective while the denominator implements another, worst when
+sequence length correlates with the slice that matters.
+
+- `LossSequence` carries supervised token count, summed token
+  loss, optional padded count, and slice; `LossBatch` is one
+  microbatch. `audit_loss_reduction` computes exact rational per
+  token and per sequence weights for five policies (`token_mean`,
+  `sequence_mean`, `microbatch_mean`, `padded_token_mean`,
+  `sequence_sum_mean`) against a declared `token` or `sequence`
+  objective: sequence weight skew as total variation distance, most
+  over least per token weight ratio, gradient scale, and per slice
+  weight share against ideal. A reported loss is recomputed under
+  every policy and matched by name; matching a different policy
+  than claimed reads `biased`, matching none reads `unknown`.
+  Thin evidence reads `unknown`: too few sequences, identical
+  supervised lengths where the policies coincide, or a padded
+  policy without padded counts.
+- `examples/loss_reduction_audit.py` works seeded constructed
+  batches of 32 sequences. Token mean reads `unbiased` at skew
+  0.0000; sequence mean reads `biased` for a token objective at
+  skew 0.4458, short slice share 0.5000 against ideal 0.0542, and
+  `unbiased` for a declared sequence objective; equal microbatch
+  averaging over uneven microbatches reads `biased` at skew
+  0.6267; padded token mean reads `biased` on gradient scale
+  0.3965 alone; a reported loss matching sequence mean under a
+  token mean claim reads `biased`; equal lengths and three
+  sequences read `unknown`.
+- Helpers: `policy_weights`, `expected_reduced_loss`,
+  `weight_skew`, and `loss_reduction_markdown`.
+- Seeded-fault benchmark grows to 137 faults: sequence mean sold
+  as a token objective, equal microbatch averaging, padded
+  denominator scale shrink, reported loss matching another
+  reduction, thin evidence and equal lengths presented as proof,
+  and a clean token mean false positive guard. 137 of 137 caught.
+- Lengths and losses are constructed; nothing trained a model.
+  The audit judges weighting against the declared objective, not
+  whether that objective suits the task, and it sees one
+  accumulation window rather than a length grouped sampler.
+
 ## 0.26.0 (2026-12-30)
 
 Mixture of experts routing audit. A sparse model claims cheap

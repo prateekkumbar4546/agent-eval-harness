@@ -1859,10 +1859,78 @@ claim being tested. Selections from one token under top-k above
 1, and tokens inside one sequence, are correlated, so intervals
 read narrower than independent draws would deserve.
 
+## Loss reduction audit: the denominator is part of the objective
+
+Fine-tuning code rarely argues about the per token loss. It argues,
+usually by accident, about the reduction. Dividing the summed token
+loss by the number of supervised tokens weights every token equally.
+Averaging per sequence means first weights every sequence equally,
+so a token in a short completion carries many times the gradient of
+a token in a long one. Averaging microbatch means during gradient
+accumulation weights a microbatch with few supervised tokens the
+same as a full one. Dividing by padded length keeps the relative
+token weights and quietly shrinks the gradient scale. None of these
+is wrong in isolation. Each one optimises a different objective,
+and the failure is claiming one objective while the denominator
+implements another, which matters most when sequence length
+correlates with the slice that matters.
+
+`audit_loss_reduction` judges the claim from caller batches: per
+sequence supervised token counts and summed token losses, grouped
+into microbatches so accumulation stays visible, plus optional
+padded counts and the reduced loss the run actually logged. Weights
+are exact rationals. For a declared objective (`token` or
+`sequence`) and an implemented policy (`token_mean`,
+`sequence_mean`, `microbatch_mean`, `padded_token_mean`, or
+`sequence_sum_mean`) the audit computes the exact per token and per
+sequence weight of every sequence, the total variation distance
+between the implemented and ideal sequence weight distributions,
+the ratio between the most and least weighted tokens relative to
+the objective, the gradient scale (total token weight, 1 for a
+normalised reduction), and the weight share each slice receives
+against the share the objective promises it. A reported loss is
+recomputed under every known policy and matched by name: a number
+matching a different policy than the one claimed reads `biased`
+however clean the claimed weights look, and a number matching no
+known policy reads `unknown`. Thin evidence also reads `unknown`:
+too few sequences, every sequence the same supervised length where
+the policies coincide, or a padded policy without padded counts.
+
+```python
+from agent_eval import LossBatch, LossSequence, audit_loss_reduction
+
+rows = [LossBatch("micro-0", tuple(
+    LossSequence(f"s{i}", length, length * 2.0)
+    for i, length in enumerate([8, 256] * 8)))]
+summary = audit_loss_reduction("run", rows, policy="sequence_mean")
+print(summary.verdict)
+# biased: short slice weight share far above its token share,
+# most weighted token at 32 times the least weighted one
+```
+
+`examples/loss_reduction_audit.py` works seeded constructed
+batches, 32 sequences split between short (8 to 16 supervised
+tokens) and long (128 to 256): token mean reads `unbiased` for a
+token objective at skew 0.0000; sequence mean reads `biased` for
+that objective at skew 0.4458 with the short slice taking weight
+share 0.5000 against an ideal 0.0542, a ratio of 9.23, and reads
+`unbiased` for a declared sequence objective, because equal weight
+per example is a legitimate claim when it is the claim; equal
+microbatch averaging over uneven microbatches reads `biased` at
+skew 0.6267; padded token mean reads `biased` on gradient scale
+0.3965 alone with zero skew; a reported loss matching sequence
+mean under a token mean claim reads `biased`; and equal lengths
+and a three sequence window both read `unknown`, stated plainly.
+Lengths and losses there are constructed; nothing trained a model.
+The audit judges weighting against the declared objective, not
+whether that objective suits the task, and it sees one accumulation
+window, not a length grouped sampler skewing which lengths share a
+step over time.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 130 seeded faults
+faults and check they are caught. `benchmark` runs 137 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -1942,18 +2010,30 @@ served as the target under sampling, half of would-be
 rejections accepted anyway, rejections redrawn from the draft
 instead of the residual, a target verified at the wrong
 temperature, an undeclared top-p truncation, a bonus token
-dropped while the distribution stays exact, and correct
-rejection sampling flagged as distorted.
+dropped while the distribution stays exact, correct rejection
+sampling flagged as distorted, a router collapsed onto one expert
+called balanced, every domain slice routed to one expert under a
+uniform aggregate, a dead expert called balanced routing, tokens
+dropped at expert capacity called balanced, four hundred tokens
+presented as proven balanced routing, routing telemetry that does
+not add up called balanced, balanced routing flagged as
+imbalanced, a per sequence mean sold as a per token objective,
+microbatch means averaged equally over uneven microbatches, a
+padded denominator shrinking the gradient scale, a reported loss
+matching a different reduction than claimed, three sequences
+presented as proven unbiased reduction, equal lengths presented as
+proof of the reduction policy, and a clean token mean flagged as
+biased reduction.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 130/130 caught
+seeded faults: 137/137 caught
 ```
 
-Current result: 130 of 130 caught. `benchmarks/seeded_faults.py` writes
+Current result: 137 of 137 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 

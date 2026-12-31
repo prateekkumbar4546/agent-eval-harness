@@ -1,6 +1,6 @@
 {
-  "total": 130,
-  "caught": 130,
+  "total": 137,
+  "caught": 137,
   "missed": [],
   "results": [
     {
@@ -780,6 +780,48 @@
     {
       "fault": "balanced routing flagged as imbalanced",
       "mechanism": "mixture of experts routing audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "per sequence mean sold as a per token objective",
+      "mechanism": "loss reduction audit weight skew",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "microbatch means averaged equally over uneven microbatches",
+      "mechanism": "loss reduction audit accumulation weights",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "padded denominator shrinking the gradient scale",
+      "mechanism": "loss reduction audit gradient scale",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "reported loss matching a different reduction than claimed",
+      "mechanism": "loss reduction audit reported loss matching",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three sequences presented as proven unbiased reduction",
+      "mechanism": "loss reduction audit sequence floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "equal lengths presented as proof of the reduction policy",
+      "mechanism": "loss reduction audit indistinguishable policies",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean token mean flagged as biased reduction",
+      "mechanism": "loss reduction audit false positive guard",
       "caught": true,
       "error": null
     }

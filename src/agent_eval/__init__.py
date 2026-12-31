@@ -107,6 +107,20 @@ from .judge import (
     judge_markdown,
 )
 from .leaderboard import leaderboard_markdown, report_markdown
+from .loss_reduction_audit import (
+    POLICIES,
+    LossBatch,
+    LossReductionSummary,
+    LossReductionThresholds,
+    LossSequence,
+    SequenceWeight,
+    SliceWeightSummary,
+    audit_loss_reduction,
+    expected_reduced_loss,
+    loss_reduction_markdown,
+    policy_weights,
+    weight_skew,
+)
 from .moe_audit import (
     ExpertShare,
     LayerRoutingSummary,
@@ -221,7 +235,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.26.0"
+__version__ = "0.27.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -236,6 +250,9 @@ __all__ = [
     "GateConfig", "GateResult", "GradeResult", "GradientStep", "GradientSummary", "GradientThresholds", "SpikeEpisode", "JudgeBiasSummary",
     "CheckpointState", "ResumeCheck", "ResumeConfig", "ResumeSummary", "ResumeThresholds",
     "ExpertShare", "LayerRoutingSummary", "MoeRoutingSummary",
+    "POLICIES", "LossBatch", "LossReductionSummary",
+    "LossReductionThresholds", "LossSequence", "SequenceWeight",
+    "SliceWeightSummary",
     "MoeRoutingThresholds", "RoutingWindow",
     "JudgeBiasThresholds", "JudgeCalibration",
     "JudgeCalibrationSummary", "JudgeGateThresholds", "ParetoEntry", "ParetoSummary", "ParetoTradeoff", "PriceTable",
@@ -273,6 +290,8 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_loss_reduction", "expected_reduced_loss",
+    "loss_reduction_markdown", "policy_weights", "weight_skew",
     "grade", "holm_adjust", "hygiene_markdown", "probes_needed_for_floor",
     "summarise_context_probes",
     "judge_bias_markdown", "judge_markdown", "pairs_needed_for_bias_tolerance",

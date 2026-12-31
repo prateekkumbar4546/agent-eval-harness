@@ -23,6 +23,12 @@ from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
 from .judge_bias import PairwiseJudgement, audit_judge_bias
+from .loss_reduction_audit import (
+    LossBatch,
+    LossSequence,
+    audit_loss_reduction,
+    expected_reduced_loss,
+)
 from .moe_audit import RoutingWindow, audit_moe_routing
 from .models import AgentResult, Suite, Task, ToolCall
 from .pareto import summarise_pareto
@@ -339,6 +345,32 @@ def _routing_rows(kind: str) -> list:
     if kind == "accounting":
         return [row([1000] * 8, tokens=9000)]
     return [row([1020, 980, 1010, 990, 1005, 995, 1015, 985])]
+
+
+def _loss_batches(kind: str) -> tuple:
+    def make(lengths, batch_size=8, pad_to=None):
+        sequences = [
+            LossSequence(
+                sequence_id=f"s{index}",
+                supervised_tokens=length,
+                token_loss_sum=length * (1.0 if length <= 16 else 3.0),
+                padded_tokens=pad_to,
+                slice="short" if length <= 16 else "long")
+            for index, length in enumerate(lengths)]
+        return tuple(
+            LossBatch(batch_id=f"micro-{start // batch_size}",
+                      sequences=tuple(
+                          sequences[start:start + batch_size]))
+            for start in range(0, len(sequences), batch_size))
+    if kind == "uneven":
+        return make([256] * 8 + [12] * 24)
+    if kind == "padded":
+        return make([8, 256] * 16, pad_to=256)
+    if kind == "thin":
+        return make([8, 256, 12])
+    if kind == "equal":
+        return make([64] * 16)
+    return make([8, 12, 16, 128, 192, 256] * 4 + [8, 256] * 4)
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1097,6 +1129,40 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          "mixture of experts routing audit false positive guard",
          lambda: audit_moe_routing(
              "run", _routing_rows("clean")).verdict == "balanced"),
+        ("per sequence mean sold as a per token objective",
+         "loss reduction audit weight skew",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("mixed"),
+             policy="sequence_mean").verdict == "biased"),
+        ("microbatch means averaged equally over uneven microbatches",
+         "loss reduction audit accumulation weights",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("uneven"),
+             policy="microbatch_mean").verdict == "biased"),
+        ("padded denominator shrinking the gradient scale",
+         "loss reduction audit gradient scale",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("padded"),
+             policy="padded_token_mean").verdict == "biased"),
+        ("reported loss matching a different reduction than claimed",
+         "loss reduction audit reported loss matching",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("mixed"), policy="token_mean",
+             reported_loss=float(expected_reduced_loss(
+                 _loss_batches("mixed"),
+                 "sequence_mean"))).verdict == "biased"),
+        ("three sequences presented as proven unbiased reduction",
+         "loss reduction audit sequence floor",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("thin")).verdict == "unknown"),
+        ("equal lengths presented as proof of the reduction policy",
+         "loss reduction audit indistinguishable policies",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("equal")).verdict == "unknown"),
+        ("clean token mean flagged as biased reduction",
+         "loss reduction audit false positive guard",
+         lambda: audit_loss_reduction(
+             "run", _loss_batches("mixed")).verdict == "unbiased"),
     ]
 
 
