@@ -2202,6 +2202,24 @@ example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
 results, and `docs/design.md` the design notes.
 
+## Citation
+
+If this software helps your work, please cite it:
+
+```bibtex
+@software{agentevalharness2026,
+  author = {Kumbar, Prateek Kumar},
+  title = {agent-eval-harness: evals for agents that fail loudly},
+  version = {0.27.0},
+  year = {2026},
+  url = {https://github.com/prateekkumbar4546/agent-eval-harness}
+}
+```
+
+Author record: [ORCID 0009-0004-3194-6672](https://orcid.org/0009-0004-3194-6672).
+Citation metadata is also in `CITATION.cff`, which GitHub renders as a
+cite-this-repository panel.
+
 ## License
 
 MIT. See `LICENSE`.
