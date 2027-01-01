@@ -227,6 +227,21 @@ from .ppo_audit import (
     steps_needed_for_fault_tolerance,
     value_loss,
 )
+from .reward_model_audit import (
+    LOSS_TYPES,
+    RewardModelSummary,
+    RewardModelThresholds,
+    RewardPair,
+    RewardPairSummary,
+    audit_reward_model,
+    calibration_error,
+    reward_markdown,
+    reward_pair_loss,
+    reward_pairs_needed_for_fault_tolerance,
+    shown_margin,
+    win_probability,
+    winner_margin,
+)
 from .quantization_audit import (
     QuantizationSliceSummary,
     QuantizationSummary,
@@ -327,7 +342,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.35.0"
+__version__ = "0.36.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -353,6 +368,8 @@ __all__ = [
     "DistillationSummary", "DistillationThresholds",
     "KL_ESTIMATORS", "PPOStep", "PPOStepSummary", "PPOSummary",
     "PPOThresholds",
+    "LOSS_TYPES", "RewardModelSummary", "RewardModelThresholds",
+    "RewardPair", "RewardPairSummary",
     "BlockTable", "BlockTableSummary", "PagedKVSummary",
     "PagedKVThresholds",
     "ATTENTION_MODES", "PackedSequence", "PackingSequenceSummary",
@@ -393,6 +410,10 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_reward_model", "calibration_error", "shown_margin",
+    "reward_markdown", "reward_pair_loss",
+    "reward_pairs_needed_for_fault_tolerance", "win_probability",
+    "winner_margin",
     "audit_ppo", "approx_kl", "clipped_surrogate_loss",
     "gae_advantages", "ppo_markdown", "ppo_ratio",
     "steps_needed_for_fault_tolerance", "value_loss",

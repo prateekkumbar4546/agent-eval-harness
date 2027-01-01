@@ -1,5 +1,82 @@
 # Changelog
 
+## 0.36.0 (2027-01-01)
+
+Reward model audit. A reward model scalar is what best of n
+selection argmaxes and what PPO and GRPO climb, and the recorded
+pairs behind it carry arithmetic that fails quietly. The
+Bradley-Terry loss is the negative log sigmoid of the winner
+margin over a declared temperature, and recording the loss at a
+different temperature, or the probability that the winner wins
+under a claim about the first shown completion, still trains.
+Pairs recorded only as chosen against rejected have outcome one
+by construction, so no calibration statement about them can
+fail; keeping shown order in the record is what makes pairwise
+calibration checkable at all. A completion reused across pairs
+must carry the same score every time, or the records join
+scoring passes that were not one model, and a score difference
+that tracks the length difference is a preference for longer
+text that pairwise accuracy reports as quality.
+
+- `RewardPair` carries a pair id, a prompt id, the ids and
+  scores of the first and second shown completions, which side
+  the label prefers, and optionally the two lengths and the
+  recorded margin, win probability, loss, and correctness flag.
+  `audit_reward_model` recomputes the margin as first minus
+  second score, the win probability as the sigmoid of the
+  margin over the declared `temperature`, and the recorded loss
+  under the declared `loss_type` (`bradley_terry`, or `hinge` at
+  `hinge_margin`). One completion id carrying more than one
+  score, length, or prompt across pairs, the same two
+  completions recorded with opposite winners, a pair naming the
+  same completion on both sides, a recorded probability outside
+  [0, 1], and a negative recorded loss are faults. Accuracy,
+  mean loss, Brier score, calibration error over ten equal
+  width probability bins, first shown win rate, tie and
+  saturated fractions, mean score, and the Pearson correlation
+  between score difference and length difference are reported
+  and gated only when claimed. Missing temperature, recorded
+  artifacts missing while required, labels naming only one
+  shown side, a length bound claimed without lengths, and too
+  few pairs read `unknown`; a proven fault reads `unsound` at
+  any sample size.
+- Helpers: `shown_margin`, `winner_margin`, `win_probability`,
+  `reward_pair_loss`, `calibration_error`, and
+  `reward_pairs_needed_for_fault_tolerance`, plus the loss type
+  name tuple.
+- `examples/reward_model_audit.py` works 40 constructed pairs
+  with labels drawn against the stated win probability, so the
+  clean records are calibrated by construction. Clean records
+  read `sound` at accuracy 0.8000 and calibration error 0.0567;
+  losses at temperature 0.5 under a 1.0 claim read `unsound`
+  at 40 loss mismatches with largest error 1.2386, swapped
+  score columns at 40 margin mismatches with largest error
+  9.8000, winner probability under a first shown claim at 19
+  probability mismatches, a rescored completion and a label
+  conflict at one fault each, scores tracking length at
+  correlation 1.0000 against a claimed 0.3 bound, and scores
+  scaled sixfold at calibration error 0.1785 against a claimed
+  0.1 bound. One sided labels, eight pairs, and no declared
+  temperature each read `unknown`.
+- Seeded-fault benchmark grows to 212 faults: reward wrong
+  temperature, swapped columns, winner probability, rescored
+  completion, label conflict, length tracking, thin pairs, and
+  undeclared temperature faults, plus a clean false positive
+  guard. 212 of 212 caught. A seeded sweep in the tests runs
+  12 reward fault families across 10 seeds each, 120 of 120
+  detected, with 10 clean pair sets and 0 false positives.
+- Records are constructed; nothing ran a model or a trainer.
+  The audit checks recorded pairs, not the model and not the
+  labels: labels wrong the same way the scores are wrong,
+  completions scored under a prompt other than the one
+  recorded, and a length correlation that reflects genuinely
+  better longer answers pass as long as the arithmetic is
+  consistent and no bound is claimed. Calibration is pairwise
+  only, so it says whether a stated win probability wins at
+  its stated rate, not whether the raw score means anything
+  across prompts, and one pair set says nothing about an
+  optimiser climbing scores outside the recorded range.
+
 ## 0.35.0 (2027-01-01)
 
 GRPO objective audit. The GRPO audit already recomputed the

@@ -69,6 +69,15 @@ from .ppo_audit import (
     value_loss,
 )
 from .quantization_audit import QuantizedProbe, audit_quantization
+from .reward_model_audit import (
+    RewardModelThresholds,
+    RewardPair,
+    audit_reward_model,
+    shown_margin,
+    reward_pair_loss,
+    win_probability,
+    winner_margin,
+)
 from .regression import GateConfig, compare_reports
 from .resume_audit import CheckpointState, ResumeConfig, audit_resume
 from .repeatability import summarise_repeatability
@@ -880,6 +889,77 @@ def _ppo_verdict(kind: str) -> str:
             "value_clip_epsilon": 0.2,
         }
     return audit_ppo("run", steps, **overrides).verdict
+
+
+def _reward_pairs(kind: str) -> list[RewardPair]:
+    def recorded(pair, temperature=1.0):
+        return replace(
+            pair,
+            recorded_margin=shown_margin(pair),
+            recorded_probability=win_probability(pair, temperature),
+            recorded_loss=reward_pair_loss(pair, temperature),
+            recorded_correct=winner_margin(pair) > 0)
+
+    pairs = []
+    for i in range(40):
+        first_score = ((i * 7) % 9 - 4) * 0.7
+        second_score = ((i * 5) % 7 - 3) * 0.7
+        if first_score == second_score:
+            first_score += 0.2
+        probability = 1.0 / (1.0 + math.exp(
+            -(first_score - second_score)))
+        uniform = ((i * 1103515245) % 1000 + 0.5) / 1000
+        pair = RewardPair(
+            f"pair-{i}", f"prompt-{i}", f"c-{i}-a", f"c-{i}-b",
+            first_score=first_score, second_score=second_score,
+            winner="first" if uniform < probability else "second",
+            first_length_tokens=80 + (i * 13) % 50,
+            second_length_tokens=90 + (i * 29) % 50)
+        if kind == "length_tracking":
+            pair = replace(
+                pair,
+                first_score=pair.first_length_tokens / 25.0,
+                second_score=pair.second_length_tokens / 25.0)
+            pair = replace(
+                pair, winner="first" if pair.first_score
+                > pair.second_score else "second")
+        pairs.append(recorded(
+            pair, 0.5 if kind == "wrong_temperature" else 1.0))
+    if kind == "swapped_columns":
+        pairs = [replace(
+            pair, first_score=pair.second_score,
+            second_score=pair.first_score) for pair in pairs]
+    if kind == "winner_probability":
+        pairs = [replace(
+            pair, recorded_probability=1.0 / (
+                1.0 + math.exp(-winner_margin(pair))))
+            for pair in pairs]
+    if kind == "rescored_completion":
+        pairs.append(recorded(RewardPair(
+            "pair-extra", "prompt-0", "c-0-a", "c-0-c",
+            first_score=pairs[0].first_score + 1.5, second_score=0.0,
+            winner="first",
+            first_length_tokens=pairs[0].first_length_tokens,
+            second_length_tokens=100)))
+    if kind == "label_conflict":
+        pairs.append(recorded(replace(
+            pairs[0], pair_id="pair-flipped",
+            winner="second" if pairs[0].winner == "first"
+            else "first")))
+    return pairs
+
+
+def _reward_verdict(kind: str) -> str:
+    pairs = _reward_pairs(kind)
+    if kind == "thin":
+        pairs = pairs[:8]
+    overrides: dict[str, Any] = {"temperature": 1.0}
+    if kind == "undeclared":
+        overrides = {}
+    if kind == "length_tracking":
+        overrides["thresholds"] = RewardModelThresholds(
+            max_abs_length_correlation=0.3)
+    return audit_reward_model("run", pairs, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1870,6 +1950,33 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean PPO steps flagged as unsound",
          "PPO audit false positive guard",
          lambda: _ppo_verdict("clean") == "sound"),
+        ("reward losses recorded at temperature 0.5 under a 1.0 claim",
+         "reward model audit loss recomputation",
+         lambda: _reward_verdict("wrong_temperature") == "unsound"),
+        ("first and second reward score columns swapped after logging",
+         "reward model audit margin recomputation",
+         lambda: _reward_verdict("swapped_columns") == "unsound"),
+        ("winner probability recorded under a first shown claim",
+         "reward model audit probability recomputation",
+         lambda: _reward_verdict("winner_probability") == "unsound"),
+        ("one completion rescored under the same id in reward pairs",
+         "reward model audit score consistency accounting",
+         lambda: _reward_verdict("rescored_completion") == "unsound"),
+        ("same reward pair recorded with labels both ways",
+         "reward model audit label conflict accounting",
+         lambda: _reward_verdict("label_conflict") == "unsound"),
+        ("reward scores tracking length under a correlation bound",
+         "reward model audit length correlation gate",
+         lambda: _reward_verdict("length_tracking") == "unsound"),
+        ("eight reward pairs presented as proven preference arithmetic",
+         "reward model audit pair floor",
+         lambda: _reward_verdict("thin") == "unknown"),
+        ("reward losses claimed with no temperature declared",
+         "reward model audit recipe provenance",
+         lambda: _reward_verdict("undeclared") == "unknown"),
+        ("clean reward pairs flagged as unsound",
+         "reward model audit false positive guard",
+         lambda: _reward_verdict("clean") == "sound"),
     ]
 
 

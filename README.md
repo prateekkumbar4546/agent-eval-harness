@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 203/203
+seeded faults caught: 212/212
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2522,10 +2522,111 @@ and whether the trainer normalisation batch was larger than the
 batch supplied here all pass as long as the arithmetic is
 consistent.
 
+## Reward model audit: the scalar is the signal
+
+A reward model turns a prompt and a completion into one scalar,
+and everything downstream trusts that scalar: best of n selection
+picks its argmax, PPO and GRPO climb it, and a reported pairwise
+accuracy is quoted as evidence the model knows good from bad. The
+Bradley-Terry loss is the negative log sigmoid of the winner
+margin over a declared temperature, so recording the loss at a
+different temperature, or recording the probability that the
+winner wins under a claim about the first shown completion,
+trains on a signal nobody declared. Swapping the two score
+columns after logging flips every margin while the loss column
+keeps describing the old order. Reusing one completion in several
+pairs with a different score each time joins scoring passes that
+were not one model. And a score difference that tracks the length
+difference is a preference for longer text that pairwise accuracy
+will happily report as quality.
+
+`audit_reward_model` judges the claim from caller supplied
+recorded pairs with shown order kept, because pairs recorded only
+as chosen against rejected have outcome one by construction and
+no calibration statement about them can fail. Each `RewardPair`
+carries a pair id, a prompt id, the ids and scores of the first
+and second shown completions, which side the label prefers, and
+optionally the two lengths and the recorded margin, win
+probability, loss, and correctness flag. The margin is first
+minus second score, the win probability is the sigmoid of the
+margin over the declared `temperature`, and the recorded loss
+must match the declared `loss_type`, `bradley_terry` or `hinge`
+at `hinge_margin`. One completion id must carry one score, one
+length, and one prompt across pairs; the same two completions
+recorded with opposite winners is a label conflict; a pair naming
+the same completion on both sides, a recorded probability outside
+[0, 1], and a negative recorded loss are faults. Accuracy, mean
+loss, Brier score, calibration error over ten probability bins,
+first shown win rate, tie and saturated fractions, mean score,
+and the correlation between score difference and length
+difference are reported and gated only when claimed. Thin
+evidence reads `unknown`: too few pairs, no temperature declared,
+recorded artifacts missing while required, labels naming only
+one shown side, or a length bound claimed without lengths. A
+proven fault reads `unsound` at any sample size; the floors only
+gate a clean verdict.
+
+```python
+from dataclasses import replace
+
+from agent_eval import (
+    RewardPair, audit_reward_model, reward_pair_loss,
+    shown_margin, win_probability, winner_margin)
+
+pairs = []
+for i in range(40):
+    first = ((i * 7) % 9 - 4) * 0.7
+    second = ((i * 5) % 7 - 3) * 0.7
+    if first == second:
+        first += 0.2
+    probability = 1.0 / (1.0 + pow(2.718281828459045, -(first - second)))
+    uniform = ((i * 1103515245) % 1000 + 0.5) / 1000
+    pair = RewardPair(f"pair-{i}", f"prompt-{i}", f"c-{i}-a", f"c-{i}-b",
+                      first, second,
+                      "first" if uniform < probability else "second",
+                      first_length_tokens=80 + (i * 13) % 50,
+                      second_length_tokens=90 + (i * 29) % 50)
+    pairs.append(replace(
+        pair, recorded_margin=shown_margin(pair),
+        recorded_probability=win_probability(pair),
+        recorded_loss=reward_pair_loss(pair),
+        recorded_correct=winner_margin(pair) > 0))
+summary = audit_reward_model("run", pairs, temperature=1.0)
+print(summary.verdict)
+# sound: recorded margins, probabilities, and losses match the
+# bradley_terry recipe at temperature 1.0 across 40 pairs,
+# accuracy 0.8000, calibration error 0.0567
+```
+
+`examples/reward_model_audit.py` works seeded constructed pairs,
+40 with labels drawn against the stated win probability so the
+clean records are calibrated by construction. The clean recipe
+reads `sound` at accuracy 0.8000 and calibration error 0.0567;
+losses recorded at temperature 0.5 under a 1.0 claim read
+`unsound` at 40 loss mismatches with largest error 1.2386,
+swapped score columns at 40 margin mismatches with largest error
+9.8000, winner probability under a first shown claim at 19
+probability mismatches, one completion rescored under the same
+id and the same pair labelled both ways at one fault each, scores
+tracking length at correlation 1.0000 against a claimed 0.3
+bound, and scores scaled sixfold at calibration error 0.1785
+against a claimed 0.1 bound. Labels naming only the first shown
+side, eight pairs, and no declared temperature each read
+`unknown`. The pairs are constructed; nothing ran a model or a
+trainer. The audit checks recorded pairs, not the model and not
+the labels: labels wrong the same way the scores are wrong, and
+a length correlation that reflects genuinely better longer
+answers, pass as long as the arithmetic is consistent and no
+bound is claimed. Calibration here is pairwise, so it says
+whether a stated 80 percent win probability wins about 80
+percent of such pairs, not whether the raw score means anything
+across prompts, and one pair set says nothing about an optimiser
+climbing scores far outside the recorded range.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 203 seeded faults
+faults and check they are caught. `benchmark` runs 212 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2660,18 +2761,31 @@ claim, reverse KL distillation recorded under a forward claim, a
 hard label term dropped from a blended distillation loss, teacher
 and student distillation columns swapped after logging, eight
 distillation positions presented as proven arithmetic, distillation
-losses claimed with no temperature declared, and clean distillation
-positions flagged as unsound.
+losses claimed with no temperature declared, clean distillation
+positions flagged as unsound, a PPO surrogate recorded without
+clipping, old and new PPO log probability columns swapped, GAE
+bootstrapped through a terminal step, gamma and lambda swapped,
+value clipping dropped, k1 approximate KL under a k3 PPO claim,
+eight PPO steps presented as proven update arithmetic, PPO losses
+claimed with no clip epsilon declared, clean PPO steps flagged as
+unsound, reward losses recorded at the wrong temperature, first
+and second reward score columns swapped, winner probability
+recorded under a first shown claim, one completion rescored under
+the same id, the same reward pair labelled both ways, reward
+scores tracking length under a correlation bound, eight reward
+pairs presented as proven preference arithmetic, reward losses
+claimed with no temperature declared, and clean reward pairs
+flagged as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 203/203 caught
+seeded faults: 212/212 caught
 ```
 
-Current result: 203 of 203 caught. `benchmarks/seeded_faults.py` writes
+Current result: 212 of 212 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2832,7 +2946,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 1115 tests
+Ran 1156 tests
 
 OK
 ```
@@ -2848,7 +2962,8 @@ norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
 audit, paged KV block table audit, GRPO advantage and objective audit, DPO
-preference pair audit, distillation audit, PPO audit,
+preference pair audit, distillation audit, PPO audit, reward
+model audit,
 leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
@@ -2863,7 +2978,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.35.0},
+  version = {0.36.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

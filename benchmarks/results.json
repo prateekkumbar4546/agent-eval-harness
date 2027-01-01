@@ -1,6 +1,6 @@
 {
-  "total": 203,
-  "caught": 203,
+  "total": 212,
+  "caught": 212,
   "missed": [],
   "results": [
     {
@@ -1218,6 +1218,60 @@
     {
       "fault": "clean PPO steps flagged as unsound",
       "mechanism": "PPO audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "reward losses recorded at temperature 0.5 under a 1.0 claim",
+      "mechanism": "reward model audit loss recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "first and second reward score columns swapped after logging",
+      "mechanism": "reward model audit margin recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "winner probability recorded under a first shown claim",
+      "mechanism": "reward model audit probability recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "one completion rescored under the same id in reward pairs",
+      "mechanism": "reward model audit score consistency accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "same reward pair recorded with labels both ways",
+      "mechanism": "reward model audit label conflict accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "reward scores tracking length under a correlation bound",
+      "mechanism": "reward model audit length correlation gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "eight reward pairs presented as proven preference arithmetic",
+      "mechanism": "reward model audit pair floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "reward losses claimed with no temperature declared",
+      "mechanism": "reward model audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean reward pairs flagged as unsound",
+      "mechanism": "reward model audit false positive guard",
       "caught": true,
       "error": null
     }
