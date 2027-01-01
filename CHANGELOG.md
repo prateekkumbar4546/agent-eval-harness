@@ -1,5 +1,90 @@
 # Changelog
 
+## 0.37.0 (2027-01-01)
+
+Best of n selection audit. Sampling n candidates and keeping the
+verifier argmax is the cheapest accuracy on offer, and the recorded
+sets behind it carry arithmetic that fails quietly. The kept
+candidate may not be the argmax of the logged scores, or ties may
+have been broken by a rule nobody declared. Selected accuracy
+cannot exceed pass@k coverage over the same sets, because a kept
+candidate that passes is one of the candidates coverage counts, so
+a claim above coverage is impossible rather than optimistic.
+Oracle regret recorded with the sign flipped turns verifier misses
+into verifier wins, and a budget priced at one candidate next to
+best of n accuracy prices a procedure nobody ran.
+
+- `BestOfNPrompt` carries a prompt id, its candidates, and the id
+  selection kept; `BestOfNCandidate` carries the verifier score,
+  optionally the held out true outcome in [0, 1], exact and near
+  duplicate content keys, and generation and verifier costs. The
+  prompt may carry recorded regret, selected and oracle outcomes,
+  selected score, and total cost. `audit_best_of_n` recomputes
+  selection as the argmax under the declared `tie_rule` (`first`,
+  `last`, `lowest_id`, or `highest_id`), and recomputes oracle
+  regret, selected accuracy at `pass_threshold`, pass@k coverage
+  and the coverage gap, the single sample baseline with selection
+  and oracle gains, mean per prompt Spearman rank correlation
+  between verifier score and true outcome, the winner's curse
+  estimate as mean selected score percentile among all recorded
+  candidate scores minus mean selected outcome, duplicate and near
+  duplicate waste with effective candidates per prompt, and total
+  cost from recorded candidate costs or declared unit costs. A
+  selected id naming no candidate, a candidate id repeated inside
+  one prompt, one candidate id carrying different scores or
+  outcomes across prompts, a set size other than `declared_n`,
+  recorded values disagreeing with the recomputed ones, and
+  outcomes or regret outside their possible range are faults.
+  Claimed selected accuracy above claimed or recorded coverage, a
+  negative claimed mean regret, a claimed rank correlation outside
+  [-1, 1], and claimed statistics disagreeing with the recomputed
+  values read `unsound`. No tie rule declared, too few prompts,
+  single candidate sets, missing true outcomes, recorded values
+  missing while required, and cost or duplicate bounds claimed
+  without the inputs to recompute them read `unknown`; a proven
+  fault reads `unsound` at any sample size.
+- Helpers: `argmax_candidate`, `oracle_regret`,
+  `pass_at_k_coverage`, `rank_correlation`,
+  `selection_percentile`, and
+  `prompts_needed_for_fault_tolerance`, plus the tie rule name
+  tuple.
+- `examples/best_of_n_audit.py` works 40 constructed prompts of 8
+  candidates with verifier scores tracking latent quality plus
+  noise. Clean sets read `sound` at selected accuracy 0.8500
+  against coverage 1.0000, mean regret 0.1500, rank correlation
+  0.5984, mean selected percentile 0.9110 and selection inflation
+  0.0610, total cost 3.8400; keeping the second best candidate
+  reads `unsound` at 40 selection mismatches, recorded regret with
+  the sign flipped at 40 recorded mismatches with largest error
+  2.5000, selected accuracy claimed above coverage, a negative
+  mean regret claim, and a rank correlation claimed at 1.4 refused
+  as impossible, a budget claimed at single candidate cost 0.4800
+  against the recomputed 3.8400, half the candidates exact
+  duplicates at duplicate fraction 0.5000 against a claimed 0.1
+  bound, a verifier ranking against quality at correlation
+  -0.8165 and mean regret 1.0000, and a declared n of 16 against
+  sets of 8. Eight prompts, no tie rule declared, and true
+  outcomes not graded each read `unknown`.
+- Seeded-fault benchmark grows to 221 faults: best of n wrong
+  selection, regret sign, accuracy above coverage, correlation
+  outside the unit interval, single candidate budget, duplicate
+  waste, thin prompts, and undeclared tie rule faults, plus a
+  clean false positive guard. 221 of 221 caught. A seeded sweep
+  in the tests runs 12 best of n fault families across 10 seeds
+  each, 120 of 120 detected, with 10 clean candidate sets and 0
+  false positives.
+- Records are constructed; nothing ran a model or a verifier, and
+  verifier scores and true outcomes are taken as given. The audit
+  checks recorded sets, not the sampler: candidates generated but
+  not recorded, a verifier that scored different text than the
+  candidate kept, and outcomes graded by the same flawed checker
+  behind the verifier scores pass as long as the arithmetic is
+  consistent. Coverage is over the recorded n only, regret is
+  bounded by the best candidate sampled, and the inflation number
+  is a descriptive gap on these prompts, not a causal estimate
+  separating a noisy verifier from a hard prompt mix. Duplicate
+  keys are only as honest as the caller dedup pass behind them.
+
 ## 0.36.0 (2027-01-01)
 
 Reward model audit. A reward model scalar is what best of n

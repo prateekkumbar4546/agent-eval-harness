@@ -1,6 +1,6 @@
 {
-  "total": 212,
-  "caught": 212,
+  "total": 221,
+  "caught": 221,
   "missed": [],
   "results": [
     {
@@ -1272,6 +1272,60 @@
     {
       "fault": "clean reward pairs flagged as unsound",
       "mechanism": "reward model audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "second best candidate kept under a best of n argmax claim",
+      "mechanism": "best of n audit selection recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "best of n oracle regret recorded with the sign flipped",
+      "mechanism": "best of n audit regret recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "selected accuracy claimed above pass@k coverage",
+      "mechanism": "best of n audit impossible claim refusal",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "verifier rank correlation claimed outside the unit interval",
+      "mechanism": "best of n audit impossible claim refusal",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "best of n budget claimed at single candidate cost",
+      "mechanism": "best of n audit budget accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "half the best of n candidates exact duplicates",
+      "mechanism": "best of n audit duplicate waste gate",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "eight best of n prompts presented as proven selection",
+      "mechanism": "best of n audit prompt floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "best of n selection claimed with no tie rule declared",
+      "mechanism": "best of n audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean best of n candidate sets flagged as unsound",
+      "mechanism": "best of n audit false positive guard",
       "caught": true,
       "error": null
     }

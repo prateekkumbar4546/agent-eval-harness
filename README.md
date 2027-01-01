@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 212/212
+seeded faults caught: 221/221
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2623,10 +2623,130 @@ percent of such pairs, not whether the raw score means anything
 across prompts, and one pair set says nothing about an optimiser
 climbing scores far outside the recorded range.
 
+## Best of n audit: selection is a claim
+
+Best of n sampling generates n candidates per prompt, scores each
+with a verifier, and keeps the argmax. The headline is usually the
+selected accuracy, and it can be wrong in quiet ways. The kept
+candidate may not be the argmax of the scores that were recorded,
+because selection ran on a different score column than the one
+logged, or because ties were broken by a rule nobody declared.
+Selected accuracy may be quoted next to a pass@k coverage it cannot
+exceed, since a kept candidate that passes is itself one of the
+candidates coverage counts. Oracle regret, the best true outcome in
+the set minus the kept one, may be recorded with the sign flipped,
+which turns verifier misses into verifier wins. And the budget is n
+times the generation plus verifier cost, so single sample cost next
+to best of n accuracy prices a different procedure than the one
+that produced the number.
+
+`audit_best_of_n` judges the claim from caller supplied candidate
+sets. Each `BestOfNPrompt` carries a prompt id, its candidates, and
+the id selection kept; each `BestOfNCandidate` carries the verifier
+score, optionally the held out true outcome in [0, 1], exact and
+near duplicate content keys from the caller dedup pass, and the
+generation and verifier costs. Selection is recomputed as the
+argmax under the declared `tie_rule` (`first`, `last`, `lowest_id`,
+or `highest_id`); no tie rule declared reads `unknown`, and a kept
+candidate below the top score is a fault either way. A selected id
+naming no candidate, a candidate id repeated inside one prompt, one
+candidate id carrying different scores across prompts, and a set
+size other than a declared `declared_n` are faults. Recorded
+regret, selected and oracle outcomes, selected score, and prompt
+cost must match the recomputed values, and a negative recorded
+regret is impossible on its face. Selected accuracy, pass@k
+coverage over the recorded sets, the coverage gap between them,
+mean and max regret, the single sample baseline and the selection
+and oracle gains against it, mean per prompt Spearman rank
+correlation between verifier score and true outcome, and the
+winner's curse estimate, mean selected score percentile among all
+recorded candidate scores minus mean selected outcome, are reported
+and gated only when claimed. Duplicate and near duplicate waste is
+counted from the declared keys, with effective candidates per
+prompt beside it. Budget accounting recomputes total cost from
+recorded candidate costs or declared unit costs, so n candidates
+cannot be billed as one. Claimed statistics are refused where
+impossible: selected accuracy above pass@k coverage, a negative
+mean regret, or a rank correlation outside [-1, 1] reads `unsound`
+before it is compared with the sets. Thin evidence reads `unknown`:
+too few prompts, single candidate sets, missing true outcomes,
+recorded values missing while required, or a cost or duplicate
+bound claimed without the inputs to recompute it. A proven fault
+reads `unsound` at any sample size; the floors only gate a clean
+verdict.
+
+```python
+from dataclasses import replace
+
+from agent_eval import (
+    BestOfNCandidate, BestOfNPrompt, argmax_candidate,
+    audit_best_of_n, oracle_regret)
+
+prompts = []
+for i in range(40):
+    candidates = []
+    for j in range(8):
+        quality = 0.3 + ((i * 31 + j * 17) % 40) / 100.0
+        noise = (((i * 13 + j * 29) % 21) - 10) / 50.0
+        candidates.append(BestOfNCandidate(
+            f"c-{i}-{j}", verifier_score=quality + noise,
+            true_outcome=1.0 if quality > 0.55 else 0.0,
+            content_key=f"text-{i}-{j}",
+            near_duplicate_key=f"near-{i}-{j}",
+            generation_cost=0.01, verifier_cost=0.002))
+    prompt = BestOfNPrompt(f"prompt-{i}", tuple(candidates), "x")
+    kept = argmax_candidate(prompt, "first")
+    prompt = replace(prompt, selected_id=kept.candidate_id)
+    prompts.append(replace(
+        prompt, recorded_regret=oracle_regret(prompt),
+        recorded_selected_outcome=kept.true_outcome,
+        recorded_oracle_outcome=max(
+            c.true_outcome for c in candidates),
+        recorded_selected_score=kept.verifier_score,
+        recorded_cost=sum(
+            c.generation_cost + c.verifier_cost
+            for c in candidates)))
+summary = audit_best_of_n(
+    "run", prompts, tie_rule="first", declared_n=8)
+print(summary.verdict)
+# sound: selection kept the argmax verifier score under the first
+# tie rule across 40 prompts at mean 8.00 candidates, selected
+# accuracy 0.8500 against pass@k coverage 1.0000, mean regret 0.1500
+```
+
+`examples/best_of_n_audit.py` works constructed candidate sets, 40
+prompts of 8 candidates with verifier scores tracking latent
+quality plus noise. The clean sets read `sound` at selected
+accuracy 0.8500 against coverage 1.0000, mean regret 0.1500, rank
+correlation 0.5984, mean selected percentile 0.9110 for selection
+inflation 0.0610, and total cost 3.8400; keeping the second best
+candidate reads `unsound` at 40 selection mismatches, recorded
+regret with the sign flipped at 40 recorded mismatches, selected
+accuracy claimed above coverage, a negative mean regret claim, and
+a rank correlation claimed at 1.4 each refused as impossible, a
+budget claimed at single candidate cost 0.4800 against the
+recomputed 3.8400, half the candidates exact duplicates at
+duplicate fraction 0.5000 against a claimed 0.1 bound, a verifier
+ranking against quality at correlation -0.8165 and mean regret
+1.0000 against a claimed correlation bound, and a declared n of 16
+against sets of 8. Eight prompts, no tie rule declared, and true
+outcomes not graded each read `unknown`. The sets are constructed;
+nothing ran a model or a verifier, and scores and outcomes are
+taken as given. The audit checks recorded sets, not the sampler:
+candidates generated but not recorded, a verifier that scored
+different text than the candidate kept, and outcomes graded by the
+same flawed checker behind the verifier scores pass as long as the
+arithmetic is consistent. Coverage is over the recorded n only, so
+it says nothing about pass@k for a larger k, regret is bounded by
+the best candidate sampled rather than the best the model could
+produce, and the inflation number is a descriptive gap on these
+prompts, not a causal estimate separating a noisy verifier from a
+hard prompt mix.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 212 seeded faults
+faults and check they are caught. `benchmark` runs 221 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2782,10 +2902,10 @@ $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 212/212 caught
+seeded faults: 221/221 caught
 ```
 
-Current result: 212 of 212 caught. `benchmarks/seeded_faults.py` writes
+Current result: 221 of 221 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2946,7 +3066,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 1156 tests
+Ran 1199 tests
 
 OK
 ```
@@ -2963,8 +3083,7 @@ tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
 audit, paged KV block table audit, GRPO advantage and objective audit, DPO
 preference pair audit, distillation audit, PPO audit, reward
-model audit,
-leaderboard, seeded
+model audit, best of n selection audit, leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -2978,7 +3097,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.36.0},
+  version = {0.37.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

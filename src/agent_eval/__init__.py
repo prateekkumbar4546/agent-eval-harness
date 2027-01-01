@@ -31,6 +31,22 @@ from .cache_audit import (
     summarise_cache_run,
 )
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
+from .best_of_n_audit import (
+    TIE_RULES,
+    BestOfNCandidate,
+    BestOfNPrompt,
+    BestOfNPromptSummary,
+    BestOfNSummary,
+    BestOfNThresholds,
+    argmax_candidate,
+    audit_best_of_n,
+    best_of_n_markdown,
+    oracle_regret,
+    pass_at_k_coverage,
+    prompts_needed_for_fault_tolerance,
+    rank_correlation,
+    selection_percentile,
+)
 from .batch_invariance import (
     BatchClaimAudit,
     BatchInvarianceSummary,
@@ -342,10 +358,12 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.36.0"
+__version__ = "0.37.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
+    "TIE_RULES", "BestOfNCandidate", "BestOfNPrompt",
+    "BestOfNPromptSummary", "BestOfNSummary", "BestOfNThresholds",
     "BatchClaimAudit", "BatchInvarianceSummary",
     "BatchInvarianceThresholds", "BatchProbe", "BatchSizeSummary",
     "CacheAuditThresholds", "CacheComparison", "CacheRunSummary",
@@ -385,6 +403,10 @@ __all__ = [
     "SpeculativeProbe", "SpeculativeSliceSummary", "SpeculativeSummary", "SpeculativeThresholds",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
+    "argmax_candidate", "audit_best_of_n", "best_of_n_markdown",
+    "oracle_regret", "pass_at_k_coverage",
+    "prompts_needed_for_fault_tolerance", "rank_correlation",
+    "selection_percentile",
     "audit_batch_claim", "audit_contamination", "audit_gradient_norms", "gradient_markdown", "steps_needed_for_spike_rate", "audit_judge_bias", "audit_quantization", "audit_speculative",
     "audit_resume", "config_drift", "resume_markdown",
     "AllReduceCheck", "AllReduceSummary", "AllReduceThresholds",

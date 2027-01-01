@@ -16,6 +16,14 @@ from typing import Any, Callable
 
 from .allreduce_audit import RankGradient, audit_allreduce
 from .batch_invariance import BatchProbe, audit_batch_claim
+from .best_of_n_audit import (
+    BestOfNCandidate,
+    BestOfNPrompt,
+    BestOfNThresholds,
+    argmax_candidate,
+    audit_best_of_n,
+    oracle_regret,
+)
 from .cache_audit import RequestCacheRecord, compare_cache_runs
 from .context_audit import ContextProbe, audit_context_claim
 from .contamination_audit import PerturbedProbe, audit_contamination
@@ -960,6 +968,72 @@ def _reward_verdict(kind: str) -> str:
         overrides["thresholds"] = RewardModelThresholds(
             max_abs_length_correlation=0.3)
     return audit_reward_model("run", pairs, **overrides).verdict
+
+
+def _best_of_n_prompts(kind: str) -> list[BestOfNPrompt]:
+    def recorded(prompt):
+        selected = next(
+            c for c in prompt.candidates
+            if c.candidate_id == prompt.selected_id)
+        return replace(
+            prompt,
+            recorded_regret=oracle_regret(prompt),
+            recorded_selected_outcome=selected.true_outcome,
+            recorded_oracle_outcome=max(
+                c.true_outcome for c in prompt.candidates),
+            recorded_selected_score=selected.verifier_score,
+            recorded_cost=sum(
+                c.generation_cost + c.verifier_cost
+                for c in prompt.candidates))
+
+    prompts = []
+    for i in range(40):
+        candidates = []
+        for j in range(8):
+            quality = 0.3 + ((i * 31 + j * 17) % 40) / 100.0
+            noise = (((i * 13 + j * 29) % 21) - 10) / 50.0
+            candidates.append(BestOfNCandidate(
+                f"c-{i}-{j}",
+                verifier_score=quality + noise,
+                true_outcome=1.0 if quality > 0.55 else 0.0,
+                content_key=f"text-{i}-{j // 2}"
+                if kind == "duplicates" else f"text-{i}-{j}",
+                near_duplicate_key=f"near-{i}-{j}",
+                generation_cost=0.01,
+                verifier_cost=0.002))
+        prompt = BestOfNPrompt(f"prompt-{i}", tuple(candidates), "x")
+        ranked = sorted(
+            candidates, key=lambda c: c.verifier_score, reverse=True)
+        kept = ranked[1] if kind == "wrong_selection" \
+            else argmax_candidate(prompt, "first")
+        prompt = recorded(replace(
+            prompt, selected_id=kept.candidate_id))
+        if kind == "regret_sign":
+            prompt = replace(
+                prompt,
+                recorded_regret=-prompt.recorded_regret - 0.5)
+        prompts.append(prompt)
+    return prompts
+
+
+def _best_of_n_verdict(kind: str) -> str:
+    prompts = _best_of_n_prompts(kind)
+    if kind == "thin":
+        prompts = prompts[:8]
+    overrides: dict[str, Any] = {"tie_rule": "first", "declared_n": 8}
+    if kind == "undeclared":
+        overrides = {"declared_n": 8}
+    if kind == "accuracy_above_coverage":
+        overrides["claimed_selected_accuracy"] = 1.0
+        overrides["claimed_coverage"] = 0.5
+    if kind == "correlation_outside":
+        overrides["claimed_rank_correlation"] = 1.4
+    if kind == "budget_single_candidate":
+        overrides["claimed_total_cost"] = 40 * 0.012
+    if kind == "duplicates":
+        overrides["thresholds"] = BestOfNThresholds(
+            max_duplicate_fraction=0.1)
+    return audit_best_of_n("run", prompts, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1977,6 +2051,36 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean reward pairs flagged as unsound",
          "reward model audit false positive guard",
          lambda: _reward_verdict("clean") == "sound"),
+        ("second best candidate kept under a best of n argmax claim",
+         "best of n audit selection recomputation",
+         lambda: _best_of_n_verdict("wrong_selection") == "unsound"),
+        ("best of n oracle regret recorded with the sign flipped",
+         "best of n audit regret recomputation",
+         lambda: _best_of_n_verdict("regret_sign") == "unsound"),
+        ("selected accuracy claimed above pass@k coverage",
+         "best of n audit impossible claim refusal",
+         lambda: _best_of_n_verdict("accuracy_above_coverage")
+         == "unsound"),
+        ("verifier rank correlation claimed outside the unit interval",
+         "best of n audit impossible claim refusal",
+         lambda: _best_of_n_verdict("correlation_outside")
+         == "unsound"),
+        ("best of n budget claimed at single candidate cost",
+         "best of n audit budget accounting",
+         lambda: _best_of_n_verdict("budget_single_candidate")
+         == "unsound"),
+        ("half the best of n candidates exact duplicates",
+         "best of n audit duplicate waste gate",
+         lambda: _best_of_n_verdict("duplicates") == "unsound"),
+        ("eight best of n prompts presented as proven selection",
+         "best of n audit prompt floor",
+         lambda: _best_of_n_verdict("thin") == "unknown"),
+        ("best of n selection claimed with no tie rule declared",
+         "best of n audit recipe provenance",
+         lambda: _best_of_n_verdict("undeclared") == "unknown"),
+        ("clean best of n candidate sets flagged as unsound",
+         "best of n audit false positive guard",
+         lambda: _best_of_n_verdict("clean") == "sound"),
     ]
 
 
