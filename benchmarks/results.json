@@ -1,6 +1,6 @@
 {
-  "total": 184,
-  "caught": 184,
+  "total": 193,
+  "caught": 193,
   "missed": [],
   "results": [
     {
@@ -1104,6 +1104,60 @@
     {
       "fault": "clean distillation positions flagged as unsound",
       "mechanism": "distillation audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "PPO surrogate recorded without clipping under a clip claim",
+      "mechanism": "PPO audit clipped surrogate recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "old and new PPO log probability columns swapped after logging",
+      "mechanism": "PPO audit ratio recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "PPO GAE bootstrapped through the terminal step",
+      "mechanism": "PPO audit GAE recursion recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "gamma and lambda swapped in recorded PPO GAE values",
+      "mechanism": "PPO audit GAE recursion recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "value clipping dropped from recorded PPO value losses",
+      "mechanism": "PPO audit value loss recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "k1 approximate KL recorded under a k3 PPO claim",
+      "mechanism": "PPO audit approximate KL recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "eight PPO steps presented as proven update arithmetic",
+      "mechanism": "PPO audit step floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "PPO policy losses claimed with no clip epsilon declared",
+      "mechanism": "PPO audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean PPO steps flagged as unsound",
+      "mechanism": "PPO audit false positive guard",
       "caught": true,
       "error": null
     }

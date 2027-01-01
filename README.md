@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 184/184
+seeded faults caught: 193/193
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2383,10 +2383,125 @@ recorded candidates, and a teacher that is simply wrong all pass
 here as long as the arithmetic is consistent and any claimed
 support mass bound is met.
 
+## PPO audit: the trust region is the recipe
+
+PPO updates a policy from a recorded batch of steps, and the
+declared recipe has five moving parts. The importance ratio
+compares the new log probability of the taken action against the
+old one, and the clipped surrogate takes the pessimistic side of
+the raw and clipped ratio times the advantage, so dropping the
+clipping, or swapping the old and new columns, trains without the
+trust region the run claims. The advantage usually comes from
+generalised advantage estimation, a backwards recursion over
+rewards, values, the discount, and the trace decay, cut at
+episode ends; bootstrap through a terminal step, or swap the
+discount and the decay, and every advantage in the trajectory
+shifts while the loss curve still falls. Advantage normalisation
+is a batch statistic, so normalising inside each trajectory under
+a batch claim rescales trajectories against each other. The value
+loss may be clipped around the old value, in which case the
+recorded loss is the pessimistic side of the plain and clipped
+squared errors. And the approximate KL that gates early stopping
+is an estimator with a sign convention: the first order estimator
+can be negative on one step, the third order one cannot.
+
+`audit_ppo` judges the claim from caller supplied recorded steps.
+Each `PPOStep` carries a step id, a trajectory id, the step index
+inside its trajectory, the old and new log probabilities of the
+taken action, the advantage the update used, the reward, the old
+and new value estimates, whether the episode ended, and
+optionally the bootstrap value, the entropy, and the recorded
+ratio, policy loss, GAE value, value loss, and approximate KL.
+Recorded ratios, policy losses, GAE values, advantages, value
+losses, and approximate KL values must match the declared recipe
+recomputed from the recorded steps: clipped surrogate at
+`clip_epsilon`, GAE recursion at `gamma` and `gae_lambda` cut at
+terminal steps, batch normalisation with the sample standard
+deviation when claimed, value loss against the GAE return with
+the pessimistic clip when `value_clip_epsilon` is declared, and
+the `k1` or `k3` approximate KL estimator as declared. A log
+probability above zero, a negative entropy, a non-positive
+recorded ratio, a negative recorded value loss, a bootstrap value
+disagreeing with the next step old value, and non-consecutive
+step indices inside one trajectory are faults. Mean approximate
+KL, clip fraction, and mean entropy are reported and gated only
+when claimed. Thin evidence reads `unknown`: too few steps, no
+clip epsilon declared, bootstrap values missing, recorded ratios
+and policy losses missing while required, or a clip range no
+recorded step ever leaves, because then the clipping arithmetic
+was never exercised. A proven fault reads `unsound` at any sample
+size; the floors only gate a clean verdict.
+
+```python
+from dataclasses import replace
+
+from agent_eval import (
+    PPOStep, approx_kl, audit_ppo, clipped_surrogate_loss,
+    gae_advantages, ppo_ratio, value_loss)
+
+steps = []
+for traj in range(5):
+    trajectory = [
+        PPOStep(f"s-{traj}-{i}", f"traj-{traj}", i,
+                old_logprob=-1.2, new_logprob=-1.2, advantage=0.0,
+                reward=1.0 if i % 3 == 0 else -0.2,
+                old_value=0.5, value=0.5, done=i == 7,
+                next_value=2.0 if i == 7 else None, entropy=0.8)
+        for i in range(8)]
+    gae = gae_advantages(trajectory, gamma=0.99, gae_lambda=0.95)
+    for step in trajectory:
+        advantage = gae[step.step_id]
+        step = replace(
+            step, advantage=advantage,
+            value=step.old_value + (0.5 if advantage > 0 else -0.5)
+            if step.step_index % 2 == 0 else step.old_value,
+            new_logprob=step.old_logprob + (
+                0.35 if advantage > 0 else -0.45)
+            if step.step_index % 4 == 0 else step.old_logprob)
+        steps.append(replace(
+            step, recorded_ratio=ppo_ratio(step),
+            recorded_policy_loss=clipped_surrogate_loss(step, 0.2),
+            recorded_gae=advantage,
+            recorded_value_loss=value_loss(
+                step, advantage + step.old_value, 0.2),
+            recorded_approx_kl=approx_kl(step)))
+summary = audit_ppo(
+    "run", steps, clip_epsilon=0.2, gamma=0.99, gae_lambda=0.95,
+    value_clip_epsilon=0.2)
+print(summary.verdict)
+# sound: recorded losses match the declared recipe at clip epsilon
+# 0.2, gamma 0.99, and lambda 0.95 across 40 steps in 5
+# trajectories, with clipping binding on 10 steps
+```
+
+`examples/ppo_audit.py` works seeded constructed steps, five
+trajectories of eight. The clean recipe and clean batch
+normalised advantages each read `sound` on their own terms; raw
+advantages under a normalised claim read `unsound` at 40
+mismatches with largest error 1.0854, clipping dropped from the
+surrogate at 10 mismatches with largest error 0.5039, swapped old
+and new columns at 40 ratio and policy loss mismatches, GAE
+bootstrapped through the terminal step at 40 GAE mismatches with
+largest error 1.9800, gamma and lambda swapped at 35 mismatches
+with largest error 0.1333, value clipping dropped at 14
+mismatches with largest error 1.1702, and k1 approximate KL under
+a k3 claim at 40 mismatches with largest error 0.4047. A clip
+range no step leaves, eight steps, and no declared clip epsilon
+each read `unknown`, and a claimed mean approximate KL bound of
+0.001 reads `unsound` at 0.0145. The steps are constructed;
+nothing ran a model, an environment, or a trainer. The audit
+checks recorded steps, not the trainer, not the reward, and not
+the environment: whether the old log probabilities came from the
+behaviour policy, whether rewards were shaped before recording,
+whether a time limit truncation should have kept its bootstrap,
+and whether the trainer normalisation batch was larger than the
+batch supplied here all pass as long as the arithmetic is
+consistent.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 184 seeded faults
+faults and check they are caught. `benchmark` runs 193 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2523,10 +2638,10 @@ $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 184/184 caught
+seeded faults: 193/193 caught
 ```
 
-Current result: 184 of 184 caught. `benchmarks/seeded_faults.py` writes
+Current result: 193 of 193 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2703,7 +2818,8 @@ norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
 audit, paged KV block table audit, GRPO advantage audit, DPO
-preference pair audit, distillation audit, leaderboard, seeded
+preference pair audit, distillation audit, PPO audit,
+leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -2717,7 +2833,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.33.0},
+  version = {0.34.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

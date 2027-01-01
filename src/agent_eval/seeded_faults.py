@@ -52,6 +52,15 @@ from .models import AgentResult, Suite, Task, ToolCall
 from .packing_audit import PackedSequence, audit_packing
 from .paged_kv_audit import BlockTable, audit_paged_kv
 from .pareto import summarise_pareto
+from .ppo_audit import (
+    PPOStep,
+    approx_kl,
+    audit_ppo,
+    clipped_surrogate_loss,
+    gae_advantages,
+    ppo_ratio,
+    value_loss,
+)
 from .quantization_audit import QuantizedProbe, audit_quantization
 from .regression import GateConfig, compare_reports
 from .resume_audit import CheckpointState, ResumeConfig, audit_resume
@@ -701,6 +710,88 @@ def _distillation_verdict(kind: str) -> str:
     if kind == "undeclared":
         overrides = {}
     return audit_distillation("run", positions, **overrides).verdict
+
+
+def _ppo_steps(kind: str) -> list[PPOStep]:
+    steps = []
+    for traj_index in range(5):
+        trajectory = []
+        for index in range(8):
+            old_value = 0.4 + 0.1 * ((traj_index + index) % 4)
+            reward = 1.0 if index % 3 == 0 else (
+                -0.2 if index % 3 == 1 else 0.3)
+            trajectory.append(PPOStep(
+                f"s-{traj_index}-{index}", f"traj-{traj_index}", index,
+                old_logprob=-1.2 - 0.05 * ((traj_index * 3 + index) % 5),
+                new_logprob=-1.2,
+                advantage=0.0,
+                reward=reward,
+                old_value=old_value,
+                value=old_value,
+                done=index == 7,
+                next_value=2.0 if index == 7 else None,
+                entropy=0.8))
+        if kind == "through_terminal":
+            gae = gae_advantages(
+                [replace(step, done=False) for step in trajectory],
+                0.99, 0.95)
+        elif kind == "swapped_gamma_lambda":
+            gae = gae_advantages(trajectory, 0.95, 0.99)
+        else:
+            gae = gae_advantages(trajectory, 0.99, 0.95)
+        for step in trajectory:
+            advantage = gae[step.step_id]
+            direction = 1.0 if advantage > 0 else -1.0
+            move = 0.5 if step.step_index % 2 == 0 else 0.05
+            step = replace(
+                step, advantage=advantage,
+                value=step.old_value + direction * move)
+            if step.step_index % 4 == 0:
+                delta = 0.35 if advantage > 0 else -0.45
+            else:
+                delta = 0.05 if advantage > 0 else -0.04
+            step = replace(step, new_logprob=step.old_logprob + delta)
+            ratio = ppo_ratio(step)
+            policy_loss = -ratio * step.advantage \
+                if kind == "unclipped" \
+                else clipped_surrogate_loss(step, 0.2)
+            return_value = gae[step.step_id] + step.old_value
+            step_value_loss = (step.value - return_value) ** 2 \
+                if kind == "unclipped_value" \
+                else value_loss(step, return_value, 0.2)
+            steps.append(replace(
+                step,
+                recorded_ratio=ratio,
+                recorded_policy_loss=policy_loss,
+                recorded_gae=gae[step.step_id],
+                recorded_value_loss=step_value_loss,
+                recorded_approx_kl=approx_kl(
+                    step, "k1" if kind == "kl_k1_under_k3" else "k3")))
+    if kind == "swapped_columns":
+        steps = [
+            replace(step, old_logprob=step.new_logprob,
+                    new_logprob=step.old_logprob)
+            for step in steps]
+    return steps
+
+
+def _ppo_verdict(kind: str) -> str:
+    steps = _ppo_steps(kind)
+    if kind == "thin":
+        steps = steps[:8]
+    overrides: dict[str, Any] = {
+        "clip_epsilon": 0.2,
+        "gamma": 0.99,
+        "gae_lambda": 0.95,
+        "value_clip_epsilon": 0.2,
+    }
+    if kind == "undeclared":
+        overrides = {
+            "gamma": 0.99,
+            "gae_lambda": 0.95,
+            "value_clip_epsilon": 0.2,
+        }
+    return audit_ppo("run", steps, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1634,6 +1725,33 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean distillation positions flagged as unsound",
          "distillation audit false positive guard",
          lambda: _distillation_verdict("clean") == "sound"),
+        ("PPO surrogate recorded without clipping under a clip claim",
+         "PPO audit clipped surrogate recomputation",
+         lambda: _ppo_verdict("unclipped") == "unsound"),
+        ("old and new PPO log probability columns swapped after logging",
+         "PPO audit ratio recomputation",
+         lambda: _ppo_verdict("swapped_columns") == "unsound"),
+        ("PPO GAE bootstrapped through the terminal step",
+         "PPO audit GAE recursion recomputation",
+         lambda: _ppo_verdict("through_terminal") == "unsound"),
+        ("gamma and lambda swapped in recorded PPO GAE values",
+         "PPO audit GAE recursion recomputation",
+         lambda: _ppo_verdict("swapped_gamma_lambda") == "unsound"),
+        ("value clipping dropped from recorded PPO value losses",
+         "PPO audit value loss recomputation",
+         lambda: _ppo_verdict("unclipped_value") == "unsound"),
+        ("k1 approximate KL recorded under a k3 PPO claim",
+         "PPO audit approximate KL recomputation",
+         lambda: _ppo_verdict("kl_k1_under_k3") == "unsound"),
+        ("eight PPO steps presented as proven update arithmetic",
+         "PPO audit step floor",
+         lambda: _ppo_verdict("thin") == "unknown"),
+        ("PPO policy losses claimed with no clip epsilon declared",
+         "PPO audit recipe provenance",
+         lambda: _ppo_verdict("undeclared") == "unknown"),
+        ("clean PPO steps flagged as unsound",
+         "PPO audit false positive guard",
+         lambda: _ppo_verdict("clean") == "sound"),
     ]
 
 

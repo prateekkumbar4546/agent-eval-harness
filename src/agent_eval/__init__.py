@@ -206,6 +206,21 @@ from .grpo_audit import (
     grpo_markdown,
 )
 from .pareto import ParetoEntry, ParetoSummary, ParetoTradeoff, pareto_markdown, summarise_pareto
+from .ppo_audit import (
+    KL_ESTIMATORS,
+    PPOStep,
+    PPOStepSummary,
+    PPOSummary,
+    PPOThresholds,
+    approx_kl,
+    audit_ppo,
+    clipped_surrogate_loss,
+    gae_advantages,
+    ppo_markdown,
+    ppo_ratio,
+    steps_needed_for_fault_tolerance,
+    value_loss,
+)
 from .quantization_audit import (
     QuantizationSliceSummary,
     QuantizationSummary,
@@ -306,7 +321,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.33.0"
+__version__ = "0.34.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -330,6 +345,8 @@ __all__ = [
     "DPOPairSummary", "DPOSummary", "DPOThresholds", "PreferencePair",
     "DIRECTIONS", "DistillationPosition", "DistillationPositionSummary",
     "DistillationSummary", "DistillationThresholds",
+    "KL_ESTIMATORS", "PPOStep", "PPOStepSummary", "PPOSummary",
+    "PPOThresholds",
     "BlockTable", "BlockTableSummary", "PagedKVSummary",
     "PagedKVThresholds",
     "ATTENTION_MODES", "PackedSequence", "PackingSequenceSummary",
@@ -370,6 +387,9 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_ppo", "approx_kl", "clipped_surrogate_loss",
+    "gae_advantages", "ppo_markdown", "ppo_ratio",
+    "steps_needed_for_fault_tolerance", "value_loss",
     "audit_distillation", "distillation_kl", "distillation_loss",
     "distillation_markdown", "positions_needed_for_fault_tolerance",
     "tempered_logprob_distribution",

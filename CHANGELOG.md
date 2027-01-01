@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.34.0 (2027-01-01)
+
+PPO audit. PPO updates a policy from a recorded batch of steps,
+and the declared recipe has five moving parts: the clipped
+surrogate over the importance ratio, the GAE recursion that
+produces the advantage, batch advantage normalisation, value
+clipping around the old value, and the approximate KL estimator
+that gates early stopping. Dropping the clipping, swapping the
+old and new log probability columns, bootstrapping GAE through
+a terminal step, swapping gamma and lambda, or recording the
+first order KL estimator under a third order claim still trains,
+on a signal nobody declared.
+
+- `PPOStep` carries a step id, a trajectory id, the step index
+  inside its trajectory, the old and new log probabilities of
+  the taken action, the advantage the update used, the reward,
+  the old and new value estimates, whether the episode ended,
+  plus optional bootstrap value, entropy, and recorded ratio,
+  policy loss, GAE value, value loss, and approximate KL.
+  `audit_ppo` recomputes the declared recipe (clipped surrogate
+  at `clip_epsilon`, GAE at `gamma` and `gae_lambda` cut at
+  terminal steps, batch normalisation with the sample standard
+  deviation when `normalize_advantages` is declared, value loss
+  against the GAE return with the pessimistic clip when
+  `value_clip_epsilon` is declared, and the declared `k1` or
+  `k3` approximate KL estimator) and reports ratio, policy loss,
+  GAE, advantage, value loss, and approximate KL mismatches with
+  the largest errors, bootstrap values disagreeing with the next
+  step, trajectory index gaps, invalid values, steps outside
+  the clip range, steps where clipping binds, clip fraction,
+  and mean approximate KL, entropy, and losses, with the worst
+  steps named. Mean approximate KL, clip fraction, and mean
+  entropy are gated only when claimed. Thin evidence (too few
+  steps, no clip epsilon declared, bootstrap values missing,
+  recorded ratios and policy losses missing while required, a
+  clip range no step leaves) reads `unknown`; a proven fault
+  reads `unsound` at any sample size.
+- `examples/ppo_audit.py` works seeded constructed steps, five
+  trajectories of eight. The clean recipe and clean batch
+  normalised advantages read `sound`; raw advantages under a
+  normalised claim read `unsound` at 40 mismatches, largest
+  error 1.0854; clipping dropped from the surrogate reads
+  `unsound` at 10 mismatches, largest error 0.5039; swapped old
+  and new columns read `unsound` at 40 ratio and policy loss
+  mismatches; GAE bootstrapped through the terminal step reads
+  `unsound` at 40 GAE mismatches, largest error 1.9800; gamma
+  and lambda swapped read `unsound` at 35 mismatches, largest
+  error 0.1333; value clipping dropped reads `unsound` at 14
+  mismatches, largest error 1.1702; k1 approximate KL under a
+  k3 claim reads `unsound` at 40 mismatches, largest error
+  0.4047; a clip range no step leaves, eight steps, and no
+  declared clip epsilon read `unknown`.
+- Helpers: `ppo_ratio`, `clipped_surrogate_loss`, `approx_kl`,
+  `value_loss`, `gae_advantages`,
+  `steps_needed_for_fault_tolerance`, and `ppo_markdown`.
+- Seeded-fault benchmark grows to 193 faults: an unclipped PPO
+  surrogate under a clip claim, swapped old and new columns,
+  GAE bootstrapped through the terminal step, gamma and lambda
+  swapped, dropped value clipping, k1 KL under a k3 claim, thin
+  and undeclared recipe claims, and a clean false positive
+  guard. 193 of 193 caught.
+- Steps are constructed; nothing ran a model, an environment,
+  or a trainer. The audit checks recorded steps, not the
+  trainer, not the reward, and not the environment, so old log
+  probabilities that did not come from the behaviour policy,
+  rewards shaped before recording, a time limit truncation that
+  should have kept its bootstrap, and a trainer normalisation
+  batch larger than the batch supplied here pass as long as the
+  arithmetic is consistent.
+
 ## 0.33.0 (2027-01-01)
 
 Knowledge distillation audit. Distillation trains a student model
