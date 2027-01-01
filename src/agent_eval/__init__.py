@@ -195,12 +195,18 @@ from .dpo_audit import (
     preference_pairs_needed_for_fault_tolerance,
 )
 from .grpo_audit import (
+    GRPO_KL_ESTIMATORS,
+    GRPO_LOSS_AGGREGATIONS,
+    GRPO_RATIO_LEVELS,
     GRPOCompletion,
     GRPOGroup,
     GRPOGroupSummary,
     GRPOSummary,
     GRPOThresholds,
+    aggregate_grpo_loss,
     audit_grpo,
+    grpo_kl_estimate,
+    grpo_surrogate_loss,
     group_advantages,
     groups_needed_for_fault_tolerance,
     grpo_markdown,
@@ -321,7 +327,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.34.0"
+__version__ = "0.35.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -395,7 +401,10 @@ __all__ = [
     "tempered_logprob_distribution",
     "audit_dpo", "dpo_markdown", "implicit_rewards", "pair_margin",
     "preference_loss", "preference_pairs_needed_for_fault_tolerance",
-    "audit_grpo", "group_advantages",
+    "audit_grpo", "aggregate_grpo_loss", "grpo_kl_estimate",
+    "grpo_surrogate_loss", "group_advantages",
+    "GRPO_KL_ESTIMATORS", "GRPO_LOSS_AGGREGATIONS",
+    "GRPO_RATIO_LEVELS",
     "groups_needed_for_fault_tolerance", "grpo_markdown",
     "audit_paged_kv", "blocks_needed", "paged_kv_markdown",
     "shared_blocks_needed_for_fault_tolerance",

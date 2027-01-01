@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.35.0 (2027-01-01)
+
+GRPO objective audit. The GRPO audit already recomputed the
+group relative advantages; this release audits the objective
+arithmetic around them. The clipped surrogate can clip each
+token ratio or one sequence ratio per completion, and recording
+one level under a claim of the other still trains. The KL term
+is an estimator with a sign convention, and k1 recorded under a
+k3 claim understates how far the policy moved from the
+reference. Loss aggregation decides how much a long completion
+counts, and a token mean over varying lengths is not length
+unbiased however the run notes describe it. Reward clipping,
+the entropy bonus sign, and completions sampled from a stale
+policy version each change the signal without raising.
+
+- `GRPOCompletion` gains optional objective records: the prompt
+  id recorded for the completion, per token policy, behaviour,
+  and reference log probabilities, per token losses, the
+  recorded surrogate loss, the raw reward before shaping,
+  entropy and its recorded loss term, and policy and behaviour
+  versions. `audit_grpo` recomputes the clipped surrogate at
+  the declared `ratio_level` (`token`, or `sequence` as the
+  exponential of the mean log ratio), the declared
+  `kl_estimator` (`k1`, `k2`, or `k3`, with `k2` and `k3`
+  required non-negative), and the declared `loss_aggregation`
+  (`token_mean`, `sequence_mean`, `group_mean`, or
+  `constant_denominator` in the Dr. GRPO style) from per token
+  losses, recorded or derived from the token level surrogate.
+  A token mean over varying lengths with
+  `claim_length_unbiased` is flagged. Declared reward bounds,
+  reward clipping from the raw reward, the entropy coefficient
+  sign and term, `max_policy_staleness`, and
+  `importance_ratio_cap` are checked the same way. A group of
+  one and a completion recorded under another prompt id are
+  faults. Missing objective records, per token losses, raw
+  rewards, versions, or ratios read `unknown` where the claim
+  needs them; a proven fault reads `unsound` at any sample
+  size.
+- Helpers: `grpo_kl_estimate`, `grpo_surrogate_loss`, and
+  `aggregate_grpo_loss`, plus the estimator, ratio level, and
+  aggregation name tuples.
+- `examples/grpo_audit.py` adds constructed objective records
+  on the same 32 prompts. Clean records read `sound`; a
+  surrogate loss 0.5 past the clipped value, a sequence mean
+  aggregate of 0.0321 under a token mean claim recomputing to
+  0.0376, a token mean claimed length unbiased, and a negative
+  entropy coefficient each read `unsound`.
+- Seeded-fault benchmark grows to 203 faults: GRPO surrogate,
+  KL estimator, aggregation, length bias claim, entropy sign,
+  staleness, ratio cap, prompt mismatch, and singleton group
+  faults, plus a clean objective false positive guard. 203 of
+  203 caught. A seeded sweep in the tests runs 12 objective
+  fault families across 10 seeds each, 120 of 120 detected,
+  with 10 clean record sets and 0 false positives.
+- Records are constructed; nothing ran a model, a sampler, or
+  a trainer. The audit checks recorded groups, not the
+  trainer: rewards wrong the same way for every completion in
+  a group, advantages applied to the wrong tokens, and log
+  probabilities recorded against the wrong completion pass as
+  long as the arithmetic is consistent. The sequence ratio
+  convention is the mean log ratio form, not the summed form
+  some trainers use, and aggregation is checked only where per
+  token losses or token log probabilities were recorded.
+
 ## 0.34.0 (2027-01-01)
 
 PPO audit. PPO updates a policy from a recorded batch of steps,

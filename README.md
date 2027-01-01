@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 193/193
+seeded faults caught: 203/203
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2171,6 +2171,24 @@ nonzero reward spread, no normalisation declared, or advantages
 missing while required. A proven fault reads `unsound` at any sample
 size; the floors only gate a clean verdict.
 
+The objective arithmetic is audited when the records carry it.
+Per token policy, behaviour, and reference log probabilities
+recompute the clipped surrogate at the declared ratio level:
+`token` clips each token ratio, `sequence` clips one ratio per
+completion, the exponential of the mean log ratio. The declared
+KL estimator (`k1`, `k2`, or `k3`) is recomputed against the
+reference log probabilities; `k2` and `k3` cannot be negative.
+Per token losses recompute the declared aggregation
+(`token_mean`, `sequence_mean`, `group_mean`, or
+`constant_denominator`, the Dr. GRPO style fixed constant per
+completion), and a token mean over varying lengths claimed
+length unbiased is flagged. Reward bounds and clipping from a
+recorded raw reward, the entropy bonus sign and term, policy
+version staleness, and a hard importance ratio cap are checked
+the same declared way. A group of one has no baseline, and a
+completion recorded under another prompt id was judged against
+the wrong one.
+
 ```python
 from agent_eval import GRPOCompletion, GRPOGroup, audit_grpo, group_advantages
 
@@ -2197,12 +2215,18 @@ mismatches, largest error 0.2909, against the baseline the survivors
 were actually judged by), and a ratio of 1.6 flagged unclipped at a
 declared 0.8 to 1.2 clip range each read `unsound`. Half the groups
 degenerate against a claimed 0.25 bound reads `unsound` at 0.5000.
-Four prompts and no declared normalisation each read `unknown`. The
-groups are constructed; nothing ran a model or a trainer. The audit
-checks recorded groups, not the trainer: rewards wrong the same way
-for every completion in a group, advantages applied to the wrong
-tokens, and token level loss aggregation across lengths all pass
-here.
+Four prompts and no declared normalisation each read `unknown`.
+With per token objective records added, the clean records read
+`sound`; a surrogate loss recorded 0.5 past the clipped value, a
+sequence mean aggregate of 0.0321 recorded under a token mean
+claim recomputing to 0.0376, a token mean over varying lengths
+claimed length unbiased, and a negative entropy coefficient each
+read `unsound`. The groups are constructed; nothing ran a model
+or a trainer. The audit checks recorded groups, not the trainer:
+rewards wrong the same way for every completion in a group and
+advantages applied to the wrong tokens pass here, and the
+sequence ratio convention is the mean log ratio form, not the
+summed form some trainers use.
 
 ## DPO audit: the margin is the signal
 
@@ -2501,7 +2525,7 @@ consistent.
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 193 seeded faults
+faults and check they are caught. `benchmark` runs 203 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2618,7 +2642,13 @@ GRPO group two completions short of the declared size, an
 importance ratio past the clip range flagged unclipped, four GRPO
 groups presented as proven advantage arithmetic, GRPO advantages
 claimed with no normalisation declared, clean GRPO groups
-flagged as unsound, DPO margins recorded at the wrong beta, chosen
+flagged as unsound, a GRPO surrogate past the clipped value, k1
+KL under a k3 GRPO claim, a sequence mean GRPO loss under a
+token mean claim, a token mean over varying lengths claimed
+unbiased, a negative GRPO entropy coefficient, stale GRPO
+completions, GRPO ratios past the declared cap, a GRPO
+completion under another prompt, a single completion GRPO group,
+clean GRPO objective records flagged as unsound, DPO margins recorded at the wrong beta, chosen
 and rejected DPO columns swapped after logging, an identical DPO
 pair with differing log probabilities, the same DPO pair recorded
 with labels both ways, sum log probabilities under a simpo claim,
@@ -2638,10 +2668,10 @@ $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 193/193 caught
+seeded faults: 203/203 caught
 ```
 
-Current result: 193 of 193 caught. `benchmarks/seeded_faults.py` writes
+Current result: 203 of 203 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2802,7 +2832,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 1079 tests
+Ran 1115 tests
 
 OK
 ```
@@ -2817,7 +2847,7 @@ quantization audit, speculative decoding audit, gradient
 norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
-audit, paged KV block table audit, GRPO advantage audit, DPO
+audit, paged KV block table audit, GRPO advantage and objective audit, DPO
 preference pair audit, distillation audit, PPO audit,
 leaderboard, seeded
 faults,
@@ -2833,7 +2863,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.34.0},
+  version = {0.35.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

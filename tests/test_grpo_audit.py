@@ -1,8 +1,13 @@
 import math
+import random
 import unittest
+from dataclasses import replace
 
 from agent_eval.grpo_audit import (
     GRPOCompletion,
+    aggregate_grpo_loss,
+    grpo_kl_estimate,
+    grpo_surrogate_loss,
     GRPOGroup,
     GRPOThresholds,
     audit_grpo,
@@ -36,20 +41,7 @@ def replace_member(groups, group_index, member_index, **changes):
     groups = list(groups)
     group = groups[group_index]
     members = list(group.completions)
-    old = members[member_index]
-    fields = {
-        "completion_id": old.completion_id,
-        "reward": old.reward,
-        "advantage": old.advantage,
-        "length_tokens": old.length_tokens,
-        "ratio": old.ratio,
-        "clipped": old.clipped,
-        "kl": old.kl,
-        "kl_penalty": old.kl_penalty,
-        "content_hash": old.content_hash,
-    }
-    fields.update(changes)
-    members[member_index] = GRPOCompletion(**fields)
+    members[member_index] = replace(members[member_index], **changes)
     groups[group_index] = GRPOGroup(
         group.prompt_id, tuple(members),
         declared_group_size=group.declared_group_size)
@@ -329,6 +321,289 @@ class AuditGrpoTest(unittest.TestCase):
         text = grpo_markdown(summary)
         self.assertIn("Verdict: **sound**", text)
         self.assertIn("| informative groups | 32 |", text)
+
+def objective_groups(seed=0, count=20, size=4):
+    rng = random.Random(seed)
+    groups = []
+    for g in range(count):
+        raw_rewards = [rng.choice([-0.2, 0.0, 0.25, 0.5, 0.75, 1.2])
+                       for _ in range(size)]
+        rewards = [min(max(value, 0.0), 1.0) for value in raw_rewards]
+        if len(set(rewards)) == 1:
+            rewards[0] = 1.0 - rewards[0]
+            raw_rewards[0] = rewards[0]
+        advantages = group_advantages(rewards)
+        members = []
+        for i in range(size):
+            length = 2 + ((g + i) % 4)
+            policy = tuple(-0.45 - 0.03 * t for t in range(length))
+            behavior = tuple(
+                value - (0.35 if (g + i + t) % 5 == 0 else 0.05)
+                for t, value in enumerate(policy))
+            reference = tuple(value - 0.12 for value in policy)
+            token_losses = []
+            ratios = []
+            for policy_value, behavior_value in zip(policy, behavior):
+                ratio = math.exp(policy_value - behavior_value)
+                ratios.append(ratio)
+                clipped = min(max(ratio, 0.8), 1.2)
+                token_losses.append(-min(
+                    ratio * advantages[i], clipped * advantages[i]))
+            kl = grpo_kl_estimate(policy, reference, "k3")
+            members.append(GRPOCompletion(
+                f"c{g}-{i}", rewards[i], advantage=advantages[i],
+                length_tokens=length,
+                ratio=sum(ratios) / len(ratios),
+                clipped=not 0.8 <= sum(ratios) / len(ratios) <= 1.2,
+                kl=kl, kl_penalty=0.04 * kl,
+                content_hash=f"h{g}-{i}",
+                prompt_id=f"prompt-{g}",
+                policy_logprobs=policy,
+                behavior_logprobs=behavior,
+                reference_logprobs=reference,
+                token_losses=tuple(token_losses),
+                recorded_surrogate_loss=(
+                    sum(token_losses) / len(token_losses)),
+                raw_reward=raw_rewards[i],
+                entropy=0.5, recorded_entropy_term=-0.005,
+                policy_version=10, behavior_version=9))
+        groups.append(GRPOGroup(
+            f"prompt-{g}", tuple(members), declared_group_size=size))
+    return groups
+
+
+def objective_kwargs(groups, **overrides):
+    token_losses = [[list(member.token_losses)
+                     for member in group.completions]
+                    for group in groups]
+    kwargs = dict(
+        clip_range=(0.8, 1.2), kl_coefficient=0.04,
+        kl_estimator="k3", loss_aggregation="token_mean",
+        recorded_aggregate_loss=aggregate_grpo_loss(
+            token_losses, "token_mean"),
+        reward_bounds=(0.0, 1.0), reward_clip_bounds=(0.0, 1.0),
+        entropy_coefficient=0.01, max_policy_staleness=2,
+        importance_ratio_cap=3.0, require_objective_records=True)
+    kwargs.update(overrides)
+    return kwargs
+
+
+class GRPOObjectiveTest(unittest.TestCase):
+    def test_clean_objective_sound(self):
+        groups = objective_groups()
+        summary = audit_grpo("run", groups, **objective_kwargs(groups))
+        self.assertEqual(summary.verdict, "sound", summary.reasons)
+        self.assertIsNotNone(summary.aggregate_loss)
+
+    def test_all_aggregations_sound_on_their_terms(self):
+        groups = objective_groups()
+        token_losses = [[list(member.token_losses)
+                         for member in group.completions]
+                        for group in groups]
+        for mode in ("token_mean", "sequence_mean", "group_mean",
+                     "constant_denominator"):
+            kwargs = objective_kwargs(
+                groups, loss_aggregation=mode,
+                aggregation_constant=8.0,
+                recorded_aggregate_loss=aggregate_grpo_loss(
+                    token_losses, mode, 8.0))
+            summary = audit_grpo("run", groups, **kwargs)
+            self.assertEqual(summary.verdict, "sound", (mode, summary.reasons))
+
+    def test_aggregate_helper_arithmetic(self):
+        losses = [[[1.0, 3.0], [2.0]], [[4.0]]]
+        self.assertAlmostEqual(
+            aggregate_grpo_loss(losses, "token_mean"), 2.5)
+        self.assertAlmostEqual(
+            aggregate_grpo_loss(losses, "sequence_mean"), 8.0 / 3.0)
+        self.assertAlmostEqual(
+            aggregate_grpo_loss(losses, "group_mean"), 3.0)
+        self.assertAlmostEqual(
+            aggregate_grpo_loss(
+                losses, "constant_denominator", 2.0), 10.0 / 6.0)
+
+    def test_kl_estimators(self):
+        policy = (-1.0, -2.0)
+        reference = (-1.2, -1.8)
+        self.assertAlmostEqual(
+            grpo_kl_estimate(policy, reference, "k1"), 0.0)
+        self.assertAlmostEqual(
+            grpo_kl_estimate(policy, reference, "k2"), 0.02)
+        expected_k3 = sum(
+            math.exp(r) - 1.0 - r for r in (-0.2, 0.2)) / 2.0
+        self.assertAlmostEqual(
+            grpo_kl_estimate(policy, reference, "k3"), expected_k3)
+        self.assertGreater(expected_k3, 0.0)
+
+    def test_surrogate_token_and_sequence_levels(self):
+        policy = (-0.2, -1.4)
+        behavior = (-1.0, -1.0)
+        token = grpo_surrogate_loss(policy, behavior, 1.0)
+        sequence = grpo_surrogate_loss(
+            policy, behavior, 1.0, ratio_level="sequence")
+        self.assertAlmostEqual(token, -(1.2 + math.exp(-0.4)) / 2.0)
+        self.assertAlmostEqual(sequence, -1.2)
+        groups = objective_groups()
+        member = groups[0].completions[0]
+        wrong = replace_member(
+            groups, 0, 0,
+            recorded_surrogate_loss=grpo_surrogate_loss(
+                member.policy_logprobs, member.behavior_logprobs,
+                member.advantage, ratio_level="sequence"))
+        # Only a fault where the two levels actually differ; force
+        # one by checking the summary counter or the clean gap.
+        summary = audit_grpo("run", wrong, **objective_kwargs(groups))
+        if abs(member.recorded_surrogate_loss
+               - wrong[0].completions[0].recorded_surrogate_loss) > 1e-3:
+            self.assertEqual(summary.verdict, "unsound")
+            self.assertGreaterEqual(summary.surrogate_mismatches, 1)
+
+    def test_singleton_and_prompt_mismatch(self):
+        groups = objective_groups()
+        singleton = list(groups)
+        singleton[0] = GRPOGroup(
+            groups[0].prompt_id, groups[0].completions[:1])
+        summary = audit_grpo(
+            "run", singleton, **objective_kwargs(groups))
+        self.assertEqual(summary.verdict, "unsound")
+        self.assertEqual(summary.undersized_groups, 1)
+        wrong = replace_member(groups, 0, 0, prompt_id="prompt-other")
+        summary = audit_grpo("run", wrong, **objective_kwargs(groups))
+        self.assertEqual(summary.verdict, "unsound")
+        self.assertEqual(summary.prompt_mismatches, 1)
+
+    def test_kl_wrong_estimator_and_sign(self):
+        groups = objective_groups()
+        member = groups[0].completions[0]
+        k1 = grpo_kl_estimate(
+            member.policy_logprobs, member.reference_logprobs, "k1")
+        wrong = replace_member(
+            groups, 0, 0, kl=k1, kl_penalty=0.04 * k1)
+        summary = audit_grpo("run", wrong, **objective_kwargs(groups))
+        self.assertEqual(summary.verdict, "unsound")
+        self.assertGreaterEqual(summary.kl_estimate_mismatches, 1)
+        negative = replace_member(
+            groups, 0, 0, kl=-0.1, kl_penalty=-0.004)
+        summary = audit_grpo(
+            "run", negative, **objective_kwargs(groups))
+        self.assertEqual(summary.kl_sign_faults, 1)
+
+    def test_aggregation_and_length_bias_claim(self):
+        groups = objective_groups()
+        token_losses = [[list(member.token_losses)
+                         for member in group.completions]
+                        for group in groups]
+        wrong = objective_kwargs(
+            groups, recorded_aggregate_loss=aggregate_grpo_loss(
+                token_losses, "sequence_mean"))
+        summary = audit_grpo("run", groups, **wrong)
+        self.assertEqual(summary.verdict, "unsound")
+        self.assertTrue(summary.aggregate_loss_mismatch)
+        biased = objective_kwargs(groups, claim_length_unbiased=True)
+        summary = audit_grpo("run", groups, **biased)
+        self.assertEqual(summary.length_bias_flags, 1)
+        self.assertEqual(summary.verdict, "unsound")
+
+    def test_reward_entropy_stale_and_cap(self):
+        groups = objective_groups()
+        cases = [
+            (replace_member(groups, 0, 0, raw_reward=0.1), {}, "unsound"),
+            (replace_member(
+                groups, 0, 0, recorded_entropy_term=0.005), {}, "unsound"),
+            (groups, {"entropy_coefficient": -0.01}, "unsound"),
+            (replace_member(groups, 0, 0, behavior_version=5), {},
+             "unsound"),
+            (replace_member(
+                groups, 0, 0,
+                behavior_logprobs=tuple(
+                    value - 2.0
+                    for value in groups[0].completions[0].behavior_logprobs)),
+             {}, "unsound"),
+        ]
+        for mutated, overrides, verdict in cases:
+            summary = audit_grpo(
+                "run", mutated, **objective_kwargs(groups, **overrides))
+            self.assertEqual(summary.verdict, verdict, summary.reasons)
+        bounded = audit_grpo(
+            "run", groups,
+            **objective_kwargs(groups, reward_bounds=(0.0, 0.5)))
+        self.assertGreater(bounded.reward_bound_violations, 0)
+
+    def test_missing_objective_records_unknown(self):
+        groups = objective_groups()
+        missing = replace_member(
+            groups, 0, 0, policy_logprobs=None,
+            behavior_logprobs=None, reference_logprobs=None,
+            token_losses=None, recorded_surrogate_loss=None,
+            length_tokens=3)
+        summary = audit_grpo(
+            "run", missing, **objective_kwargs(groups))
+        self.assertEqual(summary.verdict, "unknown")
+
+    def test_seeded_fault_sweep(self):
+        def mutate(groups, family):
+            member = groups[0].completions[0]
+            if family == "prompt":
+                return replace_member(
+                    groups, 0, 0, prompt_id="prompt-other"), {}
+            if family == "surrogate":
+                return replace_member(
+                    groups, 0, 0,
+                    recorded_surrogate_loss=(
+                        member.recorded_surrogate_loss + 0.5)), {}
+            if family == "kl_estimator":
+                k1 = grpo_kl_estimate(
+                    member.policy_logprobs,
+                    member.reference_logprobs, "k1")
+                return replace_member(
+                    groups, 0, 0, kl=k1, kl_penalty=0.04 * k1), {}
+            if family == "kl_sign":
+                return replace_member(
+                    groups, 0, 0, kl=-0.1, kl_penalty=-0.004), {}
+            if family == "shaping":
+                return replace_member(groups, 0, 0, raw_reward=0.1), {}
+            if family == "entropy_term":
+                return replace_member(
+                    groups, 0, 0, recorded_entropy_term=0.005), {}
+            if family == "entropy_sign":
+                return groups, {"entropy_coefficient": -0.01}
+            if family == "stale":
+                return replace_member(
+                    groups, 0, 0, behavior_version=5), {}
+            if family == "ratio_cap":
+                return groups, {"importance_ratio_cap": 1.1}
+            if family == "length_bias":
+                return groups, {"claim_length_unbiased": True}
+            if family == "reward_bounds":
+                return groups, {"reward_bounds": (0.0, 0.5)}
+            if family == "aggregate":
+                return groups, {
+                    "recorded_aggregate_loss":
+                        objective_kwargs(groups)[
+                            "recorded_aggregate_loss"] + 0.5}
+            raise AssertionError(family)
+
+        families = (
+            "prompt", "surrogate", "kl_estimator", "kl_sign",
+            "shaping", "entropy_term", "entropy_sign", "stale",
+            "ratio_cap", "length_bias", "reward_bounds", "aggregate")
+        detected = 0
+        clean_false_positives = 0
+        for seed in range(10):
+            groups = objective_groups(seed=seed)
+            clean = audit_grpo(
+                "run", groups, **objective_kwargs(groups))
+            if clean.verdict != "sound":
+                clean_false_positives += 1
+            for family in families:
+                mutated, overrides = mutate(groups, family)
+                summary = audit_grpo(
+                    "run", mutated,
+                    **objective_kwargs(groups, **overrides))
+                if summary.verdict == "unsound":
+                    detected += 1
+        self.assertEqual(detected, len(families) * 10)
+        self.assertEqual(clean_false_positives, 0)
 
 
 if __name__ == "__main__":

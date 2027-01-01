@@ -57,6 +57,29 @@ Nothing here runs a model, a sampler, or a trainer.
   are recipe claims, not arithmetic ones. Reward outliers, rewards
   at least two and a half group standard deviations from the group
   mean in a group of eight or more, are reported the same way.
+- The objective arithmetic is audited when the records carry it.
+  Per token policy, behaviour, and reference log probabilities
+  recompute the clipped surrogate at the declared ratio level:
+  ``token`` clips each token ratio, ``sequence`` clips one ratio
+  per completion, the exponential of the mean log ratio, so a
+  long completion does not dominate through its length alone.
+  The declared KL estimator (``k1``, ``k2``, or ``k3``) is
+  recomputed per token against the reference log probabilities
+  and averaged; ``k2`` and ``k3`` cannot be negative, and the
+  penalty must carry the declared coefficient sign. Per token
+  losses, recorded or derived from the token level surrogate,
+  recompute the declared loss aggregation: ``token_mean``,
+  ``sequence_mean``, ``group_mean``, or
+  ``constant_denominator``, the Dr. GRPO style sum over a fixed
+  constant per completion. A token mean over varying lengths
+  claimed length unbiased is flagged, because longer completions
+  then carry more weight. Reward bounds, reward clipping from a
+  recorded raw reward, the entropy bonus sign and term, policy
+  version staleness, and a hard importance ratio cap for
+  off-policy records are checked the same declared way. A group
+  of one has no baseline and a completion whose recorded prompt
+  id differs from its group prompt id was judged against the
+  wrong baseline; both are faults.
 - Thin evidence reads ``unknown``: too few informative groups
   (groups with nonzero reward spread, the unit of evidence, since a
   degenerate group tests no advantage arithmetic), no declared
@@ -72,9 +95,11 @@ artifact.
 Limits, stated plainly: the audit checks recorded groups, not the
 trainer. Rewards that are wrong in the same way for every completion
 in a group, a sampler that never explores the completions that
-matter, advantages applied to the wrong tokens inside a completion,
-and token level loss aggregation across completions of different
-lengths all pass here. The recomputation assumes the recorded
+matter, advantages applied to the wrong tokens inside a completion
+pass here. Aggregation is checked only where per token losses
+or token log probabilities were recorded, and the sequence
+ratio convention is the mean log ratio form stated above, not
+the summed form some trainers use. The recomputation assumes the recorded
 rewards are the rewards the advantages were computed from, before
 any reward shaping the caller did not record, and that ``epsilon``
 sits in the denominator as declared. One step also says nothing
@@ -90,12 +115,18 @@ from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
 __all__ = [
+    "GRPO_KL_ESTIMATORS",
+    "GRPO_LOSS_AGGREGATIONS",
+    "GRPO_RATIO_LEVELS",
     "GRPOCompletion",
     "GRPOGroup",
     "GRPOGroupSummary",
     "GRPOSummary",
     "GRPOThresholds",
+    "aggregate_grpo_loss",
     "audit_grpo",
+    "grpo_kl_estimate",
+    "grpo_surrogate_loss",
     "group_advantages",
     "groups_needed_for_fault_tolerance",
     "grpo_markdown",
@@ -103,6 +134,12 @@ __all__ = [
 
 VERDICTS = ("sound", "unsound", "unknown")
 NORMALISATIONS = ("std", "mean_only")
+GRPO_KL_ESTIMATORS = ("k1", "k2", "k3")
+GRPO_RATIO_LEVELS = ("token", "sequence")
+GRPO_LOSS_AGGREGATIONS = (
+    "token_mean", "sequence_mean", "group_mean",
+    "constant_denominator")
+_MAX_LOG_RATIO = 700.0
 
 
 def _check_number(name: str, value: Any) -> float:
@@ -143,7 +180,12 @@ class GRPOCompletion:
     trust region clip bound it. ``kl`` is the recorded KL estimate
     and ``kl_penalty`` the penalty actually subtracted. A
     ``content_hash`` names the completion text, so duplicates inside
-    a group can be told from distinct samples.
+    a group can be told from distinct samples. The optional fields
+    after it carry the objective records: the prompt id the sampler
+    recorded for this completion, per token policy, behaviour, and
+    reference log probabilities, per token losses, the recorded
+    surrogate loss, the raw reward before shaping, entropy and its
+    recorded loss term, and the policy and behaviour versions.
     """
 
     completion_id: str
@@ -155,6 +197,17 @@ class GRPOCompletion:
     kl: Optional[float] = None
     kl_penalty: Optional[float] = None
     content_hash: Optional[str] = None
+    prompt_id: Optional[str] = None
+    policy_logprobs: Optional[tuple[float, ...]] = None
+    behavior_logprobs: Optional[tuple[float, ...]] = None
+    reference_logprobs: Optional[tuple[float, ...]] = None
+    token_losses: Optional[tuple[float, ...]] = None
+    recorded_surrogate_loss: Optional[float] = None
+    raw_reward: Optional[float] = None
+    entropy: Optional[float] = None
+    recorded_entropy_term: Optional[float] = None
+    policy_version: Optional[int] = None
+    behavior_version: Optional[int] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.completion_id, str) \
@@ -162,7 +215,9 @@ class GRPOCompletion:
             raise ValueError("completion_id must be a non-empty string")
         object.__setattr__(
             self, "reward", _check_number("reward", self.reward))
-        for name in ("advantage", "ratio", "kl", "kl_penalty"):
+        for name in ("advantage", "ratio", "kl", "kl_penalty",
+                     "recorded_surrogate_loss", "raw_reward",
+                     "entropy", "recorded_entropy_term"):
             object.__setattr__(
                 self, name,
                 _check_optional_number(name, getattr(self, name)))
@@ -180,6 +235,40 @@ class GRPOCompletion:
                 or not self.content_hash):
             raise ValueError(
                 "content_hash must be a non-empty string or None")
+        if self.prompt_id is not None and (
+                not isinstance(self.prompt_id, str)
+                or not self.prompt_id):
+            raise ValueError(
+                "prompt_id must be a non-empty string or None")
+        lengths = set()
+        for name in ("policy_logprobs", "behavior_logprobs",
+                     "reference_logprobs", "token_losses"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if isinstance(value, (str, bytes)) or not isinstance(
+                    value, Sequence) or not value:
+                raise ValueError(
+                    f"{name} must be a non-empty sequence or None")
+            checked = tuple(
+                _check_number(name, item) for item in value)
+            object.__setattr__(self, name, checked)
+            lengths.add(len(checked))
+        if len(lengths) > 1:
+            raise ValueError(
+                "per token log probabilities and token losses "
+                "must share one length")
+        if lengths and self.length_tokens is not None and \
+                self.length_tokens not in lengths:
+            raise ValueError(
+                "length_tokens must match the per token records")
+        for name in ("policy_version", "behavior_version"):
+            value = getattr(self, name)
+            if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, int) or value < 0):
+                raise ValueError(
+                    f"{name} must be a non-negative int or None")
 
 
 @dataclass(frozen=True)
@@ -314,6 +403,24 @@ class GRPOSummary:
     groups_with_faults: int
     worst_groups: tuple[GRPOGroupSummary, ...]
     reasons: tuple[str, ...]
+    undersized_groups: int = 0
+    prompt_mismatches: int = 0
+    surrogate_mismatches: int = 0
+    max_surrogate_error: float = 0.0
+    ratio_mismatches: int = 0
+    kl_estimate_mismatches: int = 0
+    max_kl_estimate_error: float = 0.0
+    kl_sign_faults: int = 0
+    aggregate_loss: Optional[float] = None
+    aggregate_loss_mismatch: bool = False
+    length_bias_flags: int = 0
+    reward_bound_violations: int = 0
+    reward_shaping_mismatches: int = 0
+    entropy_mismatches: int = 0
+    entropy_sign_faults: int = 0
+    stale_policy_records: int = 0
+    ratio_cap_violations: int = 0
+    invalid_objective_values: int = 0
 
 
 def group_advantages(
@@ -356,6 +463,163 @@ def group_advantages(
     return tuple(value / (std + eps) for value in centred)
 
 
+def _check_logprob_pair(policy_logprobs, reference_logprobs):
+    rows = []
+    for name, values in (("policy_logprobs", policy_logprobs),
+                         ("reference_logprobs", reference_logprobs)):
+        if isinstance(values, (str, bytes)) or not isinstance(
+                values, Sequence) or not values:
+            raise ValueError(f"{name} must be a non-empty sequence")
+        rows.append([_check_number(name, value) for value in values])
+    if len(rows[0]) != len(rows[1]):
+        raise ValueError("log probability sequences must share a length")
+    return rows
+
+
+def grpo_kl_estimate(policy_logprobs, reference_logprobs,
+                     estimator: str = "k3") -> float:
+    """Mean per token KL estimate against the reference policy.
+
+    With log ratio ``r`` for reference minus policy on sampled
+    tokens, ``k1`` is ``-r``, ``k2`` is ``r * r / 2``, and ``k3``
+    is ``exp(r) - 1 - r``. All three estimate the KL from the
+    policy to the reference; ``k1`` can be negative on a sample,
+    ``k2`` and ``k3`` cannot.
+    """
+    if estimator not in GRPO_KL_ESTIMATORS:
+        raise ValueError(
+            f"estimator must be one of {GRPO_KL_ESTIMATORS}, "
+            f"got {estimator!r}")
+    policy, reference = _check_logprob_pair(
+        policy_logprobs, reference_logprobs)
+    total = 0.0
+    for policy_value, reference_value in zip(policy, reference):
+        log_ratio = reference_value - policy_value
+        if estimator == "k1":
+            total += -log_ratio
+        elif estimator == "k2":
+            total += 0.5 * log_ratio * log_ratio
+        else:
+            if log_ratio > _MAX_LOG_RATIO:
+                raise ValueError(
+                    "KL estimate is too large to represent")
+            total += math.exp(log_ratio) - 1.0 - log_ratio
+    return total / len(policy)
+
+
+def _surrogate_token_losses(policy, behavior, advantage, clip_range):
+    low, high = clip_range
+    losses = []
+    for policy_value, behavior_value in zip(policy, behavior):
+        log_ratio = policy_value - behavior_value
+        if log_ratio > _MAX_LOG_RATIO:
+            raise ValueError(
+                "importance ratio is too large to represent")
+        ratio = math.exp(log_ratio)
+        clipped = min(max(ratio, low), high)
+        losses.append(-min(ratio * advantage, clipped * advantage))
+    return losses
+
+
+def grpo_surrogate_loss(policy_logprobs, behavior_logprobs, advantage,
+                        clip_range=(0.8, 1.2),
+                        ratio_level: str = "token") -> float:
+    """Clipped surrogate loss for one completion.
+
+    ``token`` clips each token ratio and averages the token
+    losses. ``sequence`` clips one ratio per completion, the
+    exponential of the mean log ratio. The loss is the negated
+    pessimistic surrogate at the declared clip range.
+    """
+    if ratio_level not in GRPO_RATIO_LEVELS:
+        raise ValueError(
+            f"ratio_level must be one of {GRPO_RATIO_LEVELS}, "
+            f"got {ratio_level!r}")
+    if not isinstance(clip_range, Sequence) or isinstance(
+            clip_range, (str, bytes)) or len(clip_range) != 2:
+        raise ValueError("clip_range must be a (low, high) pair")
+    low = _check_number("clip_range low", clip_range[0])
+    high = _check_number("clip_range high", clip_range[1])
+    if not 0 < low <= 1 <= high:
+        raise ValueError(
+            "clip_range must satisfy 0 < low <= 1 <= high")
+    checked_advantage = _check_number("advantage", advantage)
+    policy, behavior = _check_logprob_pair(
+        policy_logprobs, behavior_logprobs)
+    if ratio_level == "token":
+        losses = _surrogate_token_losses(
+            policy, behavior, checked_advantage, (low, high))
+        return sum(losses) / len(losses)
+    mean_log_ratio = sum(
+        policy_value - behavior_value
+        for policy_value, behavior_value in zip(policy, behavior)
+    ) / len(policy)
+    if mean_log_ratio > _MAX_LOG_RATIO:
+        raise ValueError("importance ratio is too large to represent")
+    ratio = math.exp(mean_log_ratio)
+    clipped = min(max(ratio, low), high)
+    return -min(ratio * checked_advantage, clipped * checked_advantage)
+
+
+def aggregate_grpo_loss(group_token_losses, aggregation: str,
+                        constant: Optional[float] = None) -> float:
+    """Aggregate per token losses under a declared reduction.
+
+    ``group_token_losses`` nests groups, completions, and token
+    losses. ``token_mean`` weights every token equally,
+    ``sequence_mean`` every completion, ``group_mean`` every
+    group, and ``constant_denominator`` divides the token sum by
+    a fixed constant per completion, so length changes neither
+    the weight nor the scale.
+    """
+    if aggregation not in GRPO_LOSS_AGGREGATIONS:
+        raise ValueError(
+            f"aggregation must be one of {GRPO_LOSS_AGGREGATIONS}, "
+            f"got {aggregation!r}")
+    if isinstance(group_token_losses, (str, bytes)) or not isinstance(
+            group_token_losses, Sequence) or not group_token_losses:
+        raise ValueError("group_token_losses must be non-empty")
+    groups = []
+    for group in group_token_losses:
+        if isinstance(group, (str, bytes)) or not isinstance(
+                group, Sequence) or not group:
+            raise ValueError("each group must hold completions")
+        completions = []
+        for completion in group:
+            if isinstance(completion, (str, bytes)) or not isinstance(
+                    completion, Sequence) or not completion:
+                raise ValueError(
+                    "each completion must hold token losses")
+            completions.append([
+                _check_number("token loss", value)
+                for value in completion])
+        groups.append(completions)
+    if aggregation == "token_mean":
+        values = [value for group in groups for completion in group
+                  for value in completion]
+        return sum(values) / len(values)
+    if aggregation == "sequence_mean":
+        means = [sum(completion) / len(completion)
+                 for group in groups for completion in group]
+        return sum(means) / len(means)
+    if aggregation == "group_mean":
+        means = []
+        for group in groups:
+            completion_means = [
+                sum(completion) / len(completion)
+                for completion in group]
+            means.append(
+                sum(completion_means) / len(completion_means))
+        return sum(means) / len(means)
+    checked = _check_number("constant", constant)
+    if checked <= 0:
+        raise ValueError("constant must be above 0")
+    total = sum(value for group in groups for completion in group
+                for value in completion)
+    completions = sum(len(group) for group in groups)
+    return total / (completions * checked)
+
+
 def groups_needed_for_fault_tolerance(
         tolerance: float, confidence: float = 0.95) -> int:
     """Informative groups to inspect with zero faults to bound the
@@ -387,6 +651,18 @@ def audit_grpo(
         kl_coefficient: Optional[float] = None,
         require_advantages: bool = True,
         thresholds: Optional[GRPOThresholds] = None,
+        ratio_level: str = "token",
+        kl_estimator: Optional[str] = None,
+        loss_aggregation: Optional[str] = None,
+        aggregation_constant: Optional[float] = None,
+        recorded_aggregate_loss: Optional[float] = None,
+        claim_length_unbiased: bool = False,
+        reward_bounds: Optional[tuple[float, float]] = None,
+        reward_clip_bounds: Optional[tuple[float, float]] = None,
+        entropy_coefficient: Optional[float] = None,
+        max_policy_staleness: Optional[int] = None,
+        importance_ratio_cap: Optional[float] = None,
+        require_objective_records: bool = False,
 ) -> GRPOSummary:
     """Audit whether recorded GRPO groups carry the declared signal.
 
@@ -426,6 +702,60 @@ def audit_grpo(
     kl_coef = _check_optional_number("kl_coefficient", kl_coefficient)
     if kl_coef is not None and kl_coef < 0:
         raise ValueError("kl_coefficient must be at least 0")
+    if ratio_level not in GRPO_RATIO_LEVELS:
+        raise ValueError(
+            f"ratio_level must be one of {GRPO_RATIO_LEVELS}, "
+            f"got {ratio_level!r}")
+    if kl_estimator is not None and \
+            kl_estimator not in GRPO_KL_ESTIMATORS:
+        raise ValueError(
+            f"kl_estimator must be one of {GRPO_KL_ESTIMATORS} "
+            f"or None, got {kl_estimator!r}")
+    if loss_aggregation is not None and \
+            loss_aggregation not in GRPO_LOSS_AGGREGATIONS:
+        raise ValueError(
+            f"loss_aggregation must be one of "
+            f"{GRPO_LOSS_AGGREGATIONS} or None, "
+            f"got {loss_aggregation!r}")
+    agg_constant = _check_optional_number(
+        "aggregation_constant", aggregation_constant)
+    if agg_constant is not None and agg_constant <= 0:
+        raise ValueError("aggregation_constant must be above 0")
+    recorded_aggregate = _check_optional_number(
+        "recorded_aggregate_loss", recorded_aggregate_loss)
+    for name, flag in (
+            ("claim_length_unbiased", claim_length_unbiased),
+            ("require_objective_records", require_objective_records)):
+        if not isinstance(flag, bool):
+            raise ValueError(f"{name} must be a bool")
+
+    def _bounds(name, value):
+        if value is None:
+            return None
+        if not isinstance(value, Sequence) or isinstance(
+                value, (str, bytes)) or len(value) != 2:
+            raise ValueError(f"{name} must be a (low, high) pair")
+        low = _check_number(f"{name} low", value[0])
+        high = _check_number(f"{name} high", value[1])
+        if low > high:
+            raise ValueError(f"{name} must satisfy low <= high")
+        return (low, high)
+
+    checked_reward_bounds = _bounds("reward_bounds", reward_bounds)
+    checked_reward_clip = _bounds(
+        "reward_clip_bounds", reward_clip_bounds)
+    entropy_coef = _check_optional_number(
+        "entropy_coefficient", entropy_coefficient)
+    if max_policy_staleness is not None and (
+            isinstance(max_policy_staleness, bool)
+            or not isinstance(max_policy_staleness, int)
+            or max_policy_staleness < 0):
+        raise ValueError(
+            "max_policy_staleness must be a non-negative int or None")
+    ratio_cap = _check_optional_number(
+        "importance_ratio_cap", importance_ratio_cap)
+    if ratio_cap is not None and ratio_cap <= 0:
+        raise ValueError("importance_ratio_cap must be above 0")
     if isinstance(groups, (str, bytes)) or not groups:
         raise ValueError("groups must be a non-empty sequence")
     rows = list(groups)
@@ -458,6 +788,28 @@ def audit_grpo(
     max_kl_error = 0.0
     outliers = 0
     length_pairs: list[tuple[float, float]] = []
+    undersized = 0
+    prompt_mismatches = 0
+    surrogate_mismatches = 0
+    max_surrogate_error = 0.0
+    ratio_mismatches = 0
+    kl_estimate_mismatches = 0
+    max_kl_estimate_error = 0.0
+    kl_sign_faults = 0
+    reward_bound_violations = 0
+    reward_shaping_mismatches = 0
+    entropy_mismatches = 0
+    stale_records = 0
+    ratio_cap_violations = 0
+    invalid_objective = 0
+    missing_objective = 0
+    missing_versions = 0
+    ratio_records = 0
+    group_token_losses: list[list[list[float]]] = []
+    aggregation_missing = 0
+    completion_lengths: list[int] = []
+    missing_shaping = 0
+    undeclared_entropy_terms = 0
 
     for group in rows:
         members = group.completions
@@ -465,6 +817,7 @@ def audit_grpo(
         completions += size
         if size == 1:
             singletons += 1
+            undersized += 1
         rewards = [member.reward for member in members]
         mean = sum(rewards) / size
         variance = sum((value - mean) ** 2 for value in rewards) / size
@@ -518,6 +871,150 @@ def audit_grpo(
                 max_kl_error = max(max_kl_error, error)
                 if error > tolerance:
                     kl_mismatches += 1
+
+        objective_token_losses: list[list[float]] = []
+        for member in members:
+            if member.prompt_id is not None and \
+                    member.prompt_id != group.prompt_id:
+                prompt_mismatches += 1
+            if checked_reward_bounds is not None and not (
+                    checked_reward_bounds[0] - tolerance
+                    <= member.reward
+                    <= checked_reward_bounds[1] + tolerance):
+                reward_bound_violations += 1
+            if checked_reward_clip is not None:
+                if member.raw_reward is None:
+                    missing_shaping += 1
+                else:
+                    shaped = min(max(
+                        member.raw_reward, checked_reward_clip[0]),
+                        checked_reward_clip[1])
+                    if abs(member.reward - shaped) > tolerance:
+                        reward_shaping_mismatches += 1
+            if member.entropy is not None and \
+                    member.entropy < -tolerance:
+                invalid_objective += 1
+            if member.recorded_entropy_term is not None:
+                if entropy_coef is None or member.entropy is None:
+                    undeclared_entropy_terms += 1
+                elif abs(member.recorded_entropy_term
+                         + entropy_coef * member.entropy) > tolerance:
+                    entropy_mismatches += 1
+            if max_policy_staleness is not None:
+                if member.policy_version is None or \
+                        member.behavior_version is None:
+                    missing_versions += 1
+                elif member.policy_version - member.behavior_version \
+                        > max_policy_staleness or \
+                        member.behavior_version > member.policy_version:
+                    stale_records += 1
+            for values in (member.policy_logprobs,
+                           member.behavior_logprobs,
+                           member.reference_logprobs):
+                if values is not None and any(
+                        value > tolerance for value in values):
+                    invalid_objective += 1
+            derived_token_losses = None
+            if member.policy_logprobs is not None and \
+                    member.behavior_logprobs is not None:
+                ratio_records += 1
+                log_ratios = [
+                    policy_value - behavior_value
+                    for policy_value, behavior_value in zip(
+                        member.policy_logprobs,
+                        member.behavior_logprobs)]
+                if max(log_ratios) > _MAX_LOG_RATIO:
+                    invalid_objective += 1
+                else:
+                    token_ratios = [
+                        math.exp(value) for value in log_ratios]
+                    sequence_ratio = math.exp(
+                        sum(log_ratios) / len(log_ratios))
+                    derived_ratio = (
+                        sum(token_ratios) / len(token_ratios)
+                        if ratio_level == "token" else sequence_ratio)
+                    if member.ratio is not None and abs(
+                            member.ratio - derived_ratio) > tolerance:
+                        ratio_mismatches += 1
+                    if ratio_cap is not None:
+                        checked_ratios = (
+                            token_ratios if ratio_level == "token"
+                            else [sequence_ratio])
+                        if max(checked_ratios) > ratio_cap + tolerance:
+                            ratio_cap_violations += 1
+                    if clip_low is not None and \
+                            member.advantage is not None:
+                        expected_surrogate = grpo_surrogate_loss(
+                            member.policy_logprobs,
+                            member.behavior_logprobs,
+                            member.advantage,
+                            clip_range=(clip_low, clip_high),
+                            ratio_level=ratio_level)
+                        if member.recorded_surrogate_loss is not None:
+                            error = abs(
+                                member.recorded_surrogate_loss
+                                - expected_surrogate)
+                            max_surrogate_error = max(
+                                max_surrogate_error, error)
+                            if error > tolerance:
+                                surrogate_mismatches += 1
+                        if ratio_level == "token":
+                            derived_token_losses = \
+                                _surrogate_token_losses(
+                                    list(member.policy_logprobs),
+                                    list(member.behavior_logprobs),
+                                    member.advantage,
+                                    (clip_low, clip_high))
+            elif member.ratio is not None:
+                ratio_records += 1
+                if ratio_cap is not None and \
+                        member.ratio > ratio_cap + tolerance:
+                    ratio_cap_violations += 1
+            if member.recorded_surrogate_loss is not None and (
+                    clip_low is None
+                    or member.policy_logprobs is None
+                    or member.behavior_logprobs is None
+                    or member.advantage is None):
+                missing_objective += 1
+            if require_objective_records and (
+                    member.policy_logprobs is None
+                    or member.behavior_logprobs is None
+                    or member.recorded_surrogate_loss is None):
+                missing_objective += 1
+            if kl_estimator is not None and member.kl is not None:
+                if kl_estimator in ("k2", "k3") and \
+                        member.kl < -tolerance:
+                    kl_sign_faults += 1
+                if member.policy_logprobs is not None and \
+                        member.reference_logprobs is not None:
+                    try:
+                        expected_kl = grpo_kl_estimate(
+                            member.policy_logprobs,
+                            member.reference_logprobs, kl_estimator)
+                    except ValueError:
+                        invalid_objective += 1
+                    else:
+                        error = abs(member.kl - expected_kl)
+                        max_kl_estimate_error = max(
+                            max_kl_estimate_error, error)
+                        if error > tolerance:
+                            kl_estimate_mismatches += 1
+            token_losses = (
+                list(member.token_losses)
+                if member.token_losses is not None
+                else derived_token_losses)
+            if token_losses is None:
+                aggregation_missing += 1
+            else:
+                objective_token_losses.append(token_losses)
+            length = member.length_tokens
+            if length is None and member.token_losses is not None:
+                length = len(member.token_losses)
+            if length is None and member.policy_logprobs is not None:
+                length = len(member.policy_logprobs)
+            if length is not None:
+                completion_lengths.append(length)
+        group_token_losses.append(objective_token_losses)
         advantage_mismatches += group_mismatches
         max_advantage_error = max(max_advantage_error, group_max_error)
         hashes = [member.content_hash for member in members
@@ -560,9 +1057,31 @@ def audit_grpo(
             correlation = numerator / denom
 
     degenerate_fraction = degenerate / len(rows)
+    aggregate_loss = None
+    aggregate_mismatch = False
+    if loss_aggregation is not None and aggregation_missing == 0 and \
+            not (loss_aggregation == "constant_denominator"
+                 and agg_constant is None):
+        aggregate_loss = aggregate_grpo_loss(
+            group_token_losses, loss_aggregation, agg_constant)
+        if recorded_aggregate is not None and abs(
+                recorded_aggregate - aggregate_loss) > tolerance:
+            aggregate_mismatch = True
+    entropy_sign_faults = 1 if entropy_coef is not None and \
+        entropy_coef < 0 else 0
+    length_bias_flags = 0
+    if claim_length_unbiased and loss_aggregation == "token_mean" \
+            and len(set(completion_lengths)) > 1:
+        length_bias_flags = 1
     faults = (
         advantage_mismatches + size_mismatches + duplicate_conflicts
-        + invalid_ratios + clip_mismatches + kl_mismatches)
+        + invalid_ratios + clip_mismatches + kl_mismatches
+        + undersized + prompt_mismatches + surrogate_mismatches
+        + ratio_mismatches + kl_estimate_mismatches + kl_sign_faults
+        + reward_bound_violations + reward_shaping_mismatches
+        + entropy_mismatches + entropy_sign_faults + stale_records
+        + ratio_cap_violations + invalid_objective
+        + length_bias_flags + (1 if aggregate_mismatch else 0))
     gated_failures: list[str] = []
     if bounds.max_degenerate_fraction is not None and \
             degenerate_fraction > bounds.max_degenerate_fraction:
@@ -619,6 +1138,85 @@ def audit_grpo(
             f"{_plural(kl_mismatches, 'penalty', 'penalties')} "
             f"disagreeing with the declared coefficient times the "
             f"recorded KL, largest error {max_kl_error:.4f}")
+    if undersized:
+        reasons.append(
+            f"{undersized} "
+            f"{_plural(undersized, 'group', 'groups')} hold a single "
+            f"completion, so no group baseline exists")
+    if prompt_mismatches:
+        reasons.append(
+            f"{prompt_mismatches} completions record a prompt id "
+            f"other than their group prompt id, so they were judged "
+            f"against the wrong baseline")
+    if surrogate_mismatches:
+        reasons.append(
+            f"{surrogate_mismatches} recorded surrogate "
+            f"{_plural(surrogate_mismatches, 'loss', 'losses')} "
+            f"disagreeing with the {ratio_level} level clipped "
+            f"surrogate recomputed from the recorded log "
+            f"probabilities, largest error {max_surrogate_error:.4f}")
+    if ratio_mismatches:
+        reasons.append(
+            f"{ratio_mismatches} recorded importance "
+            f"{_plural(ratio_mismatches, 'ratio', 'ratios')} "
+            f"disagreeing with the {ratio_level} level ratio "
+            f"recomputed from the recorded log probabilities")
+    if kl_estimate_mismatches:
+        reasons.append(
+            f"{kl_estimate_mismatches} recorded KL "
+            f"{_plural(kl_estimate_mismatches, 'estimate', 'estimates')} "
+            f"disagreeing with the {kl_estimator} estimator "
+            f"recomputed against the reference log probabilities, "
+            f"largest error {max_kl_estimate_error:.4f}")
+    if kl_sign_faults:
+        reasons.append(
+            f"{kl_sign_faults} recorded KL "
+            f"{_plural(kl_sign_faults, 'estimate', 'estimates')} "
+            f"negative under the {kl_estimator} estimator, which "
+            f"cannot be negative")
+    if aggregate_mismatch:
+        reasons.append(
+            f"recorded aggregate loss {recorded_aggregate:.4f} "
+            f"disagreeing with the {loss_aggregation} aggregation "
+            f"recomputed from the per token losses at "
+            f"{aggregate_loss:.4f}")
+    if length_bias_flags:
+        reasons.append(
+            "token mean aggregation over varying completion lengths "
+            "claimed length unbiased, but longer completions carry "
+            "more weight under a token mean")
+    if reward_bound_violations:
+        reasons.append(
+            f"{reward_bound_violations} rewards outside the "
+            f"declared reward bounds {checked_reward_bounds}")
+    if reward_shaping_mismatches:
+        reasons.append(
+            f"{reward_shaping_mismatches} rewards disagreeing with "
+            f"the declared clipping of the recorded raw reward")
+    if entropy_sign_faults:
+        reasons.append(
+            "entropy coefficient is negative, so the declared "
+            "entropy bonus penalises entropy instead of rewarding it")
+    if entropy_mismatches:
+        reasons.append(
+            f"{entropy_mismatches} recorded entropy "
+            f"{_plural(entropy_mismatches, 'term', 'terms')} "
+            f"disagreeing with the negative declared coefficient "
+            f"times the recorded entropy")
+    if stale_records:
+        reasons.append(
+            f"{stale_records} completions sampled more than "
+            f"{max_policy_staleness} policy versions behind the "
+            f"policy being updated")
+    if ratio_cap_violations:
+        reasons.append(
+            f"{ratio_cap_violations} completions past the declared "
+            f"importance ratio cap {ratio_cap}")
+    if invalid_objective:
+        reasons.append(
+            f"{invalid_objective} recorded objective "
+            f"{_plural(invalid_objective, 'value', 'values')} that "
+            f"no log probability or entropy can take")
     reasons.extend(gated_failures)
 
     unknown_reasons: list[str] = []
@@ -630,6 +1228,47 @@ def audit_grpo(
         unknown_reasons.append(
             f"{missing_advantages} completions carry no recorded "
             f"advantage, so the applied signal cannot be checked")
+    if missing_objective:
+        unknown_reasons.append(
+            f"{missing_objective} completions lack the log "
+            f"probabilities, clip range, or recorded surrogate "
+            f"loss needed to recompute the objective")
+    if loss_aggregation is not None and aggregation_missing:
+        unknown_reasons.append(
+            f"{aggregation_missing} completions carry no per token "
+            f"losses, so the {loss_aggregation} aggregation cannot "
+            f"be recomputed")
+    if loss_aggregation == "constant_denominator" and \
+            agg_constant is None:
+        unknown_reasons.append(
+            "constant denominator aggregation declared with no "
+            "constant stated")
+    if recorded_aggregate is not None and loss_aggregation is None:
+        unknown_reasons.append(
+            "recorded aggregate loss supplied with no loss "
+            "aggregation declared")
+    if claim_length_unbiased and loss_aggregation == "token_mean" \
+            and len(completion_lengths) < completions:
+        unknown_reasons.append(
+            "length unbiased token mean claimed but some completion "
+            "lengths were not recorded")
+    if missing_shaping:
+        unknown_reasons.append(
+            f"{missing_shaping} completions carry no raw reward, "
+            f"so the declared reward clipping cannot be checked")
+    if undeclared_entropy_terms:
+        unknown_reasons.append(
+            f"{undeclared_entropy_terms} recorded entropy terms "
+            f"with no declared coefficient or entropy to check "
+            f"against")
+    if max_policy_staleness is not None and missing_versions:
+        unknown_reasons.append(
+            f"{missing_versions} completions carry no policy or "
+            f"behaviour version, so staleness cannot be checked")
+    if ratio_cap is not None and ratio_records == 0:
+        unknown_reasons.append(
+            "importance ratio cap declared but no importance "
+            "ratios were recorded")
     if informative < bounds.min_informative_groups:
         unknown_reasons.append(
             f"only {informative} informative "
@@ -689,7 +1328,25 @@ def audit_grpo(
         length_advantage_correlation=correlation,
         groups_with_faults=sum(1 for row in per_group if row.faults),
         worst_groups=worst,
-        reasons=tuple(reasons))
+        reasons=tuple(reasons),
+        undersized_groups=undersized,
+        prompt_mismatches=prompt_mismatches,
+        surrogate_mismatches=surrogate_mismatches,
+        max_surrogate_error=max_surrogate_error,
+        ratio_mismatches=ratio_mismatches,
+        kl_estimate_mismatches=kl_estimate_mismatches,
+        max_kl_estimate_error=max_kl_estimate_error,
+        kl_sign_faults=kl_sign_faults,
+        aggregate_loss=aggregate_loss,
+        aggregate_loss_mismatch=aggregate_mismatch,
+        length_bias_flags=length_bias_flags,
+        reward_bound_violations=reward_bound_violations,
+        reward_shaping_mismatches=reward_shaping_mismatches,
+        entropy_mismatches=entropy_mismatches,
+        entropy_sign_faults=entropy_sign_faults,
+        stale_policy_records=stale_records,
+        ratio_cap_violations=ratio_cap_violations,
+        invalid_objective_values=invalid_objective)
 
 
 def grpo_markdown(summary: GRPOSummary) -> str:
@@ -719,6 +1376,19 @@ def grpo_markdown(summary: GRPOSummary) -> str:
         f"| KL penalty mismatches | {summary.kl_penalty_mismatches} |",
         f"| reward outliers | {summary.reward_outliers} |",
         f"| length advantage correlation | {correlation} |",
+        f"| undersized groups | {summary.undersized_groups} |",
+        f"| prompt mismatches | {summary.prompt_mismatches} |",
+        f"| surrogate mismatches | {summary.surrogate_mismatches} |",
+        f"| KL estimate mismatches | "
+        f"{summary.kl_estimate_mismatches} |",
+        f"| aggregate loss | "
+        f"{summary.aggregate_loss:.4f} |"
+        if summary.aggregate_loss is not None
+        else "| aggregate loss | not recorded |",
+        f"| stale policy records | "
+        f"{summary.stale_policy_records} |",
+        f"| ratio cap violations | "
+        f"{summary.ratio_cap_violations} |",
         "",
     ]
     for reason in summary.reasons:

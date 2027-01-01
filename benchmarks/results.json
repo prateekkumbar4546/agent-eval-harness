@@ -1,6 +1,6 @@
 {
-  "total": 193,
-  "caught": 193,
+  "total": 203,
+  "caught": 203,
   "missed": [],
   "results": [
     {
@@ -1008,6 +1008,66 @@
     {
       "fault": "clean GRPO groups flagged as unsound",
       "mechanism": "GRPO audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "GRPO surrogate loss recorded past the clipped value",
+      "mechanism": "GRPO audit surrogate recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "k1 KL recorded under a k3 GRPO claim",
+      "mechanism": "GRPO audit KL estimator recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "sequence mean GRPO loss recorded under a token mean claim",
+      "mechanism": "GRPO audit loss aggregation recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "token mean GRPO loss over varying lengths claimed unbiased",
+      "mechanism": "GRPO audit length bias flag",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "negative GRPO entropy coefficient sold as a bonus",
+      "mechanism": "GRPO audit entropy sign check",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "GRPO completions sampled five policy versions stale",
+      "mechanism": "GRPO audit staleness accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "GRPO importance ratios past the declared cap",
+      "mechanism": "GRPO audit ratio cap accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "GRPO completion recorded under another prompt",
+      "mechanism": "GRPO audit prompt accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "single completion GRPO group presented with a baseline",
+      "mechanism": "GRPO audit group size floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean GRPO objective records flagged as unsound",
+      "mechanism": "GRPO audit objective false positive guard",
       "caught": true,
       "error": null
     },
