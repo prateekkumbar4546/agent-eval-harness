@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 79/79
+seeded faults caught: 184/184
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2289,10 +2289,104 @@ that is easier to tell apart for reasons the run did not intend, and
 log probabilities computed over the prompt tokens as well as the
 completion all pass here as long as the arithmetic is consistent.
 
+## Distillation audit: the soft target is the recipe
+
+Knowledge distillation trains a student model on a teacher
+distribution instead of, or alongside, hard labels, and the
+declared recipe has four moving parts. The temperature softens
+both distributions and the soft loss is scaled by the square of
+the temperature, so dropping the square at temperature two
+quietly quarters the soft signal. The direction of the divergence
+decides what the student is punished for: forward KL charges the
+student wherever the teacher puts mass, reverse KL wherever the
+student puts mass the teacher does not. The blend weight decides
+how much of the loss is the soft term and how much is the hard
+label cross entropy. And when only the teacher top-k candidates
+are recorded, the tempered target is renormalised over that
+support, so a top-k carrying little of the teacher mass teaches a
+distribution that is not the teacher. None of these bugs raises:
+the loss still falls while the student learns from a signal
+nobody declared.
+
+`audit_distillation` judges the claim from caller supplied
+recorded positions. Each `DistillationPosition` carries a
+position id, a sequence id, and the teacher and student log
+probabilities over the same candidate tokens in the same order,
+and optionally the candidate token ids, the recorded loss and KL,
+and the hard label cross entropy. Recorded losses must match the
+declared recipe recomputed from the recorded log probabilities:
+temper both distributions over the recorded support at the
+declared `temperature`, take the divergence in the declared
+`direction`, scale by the square of the temperature, weight by
+`alpha`, and add the hard label term weighted by one minus
+`alpha`. A recorded KL must equal the unscaled divergence. A log
+probability above zero, candidate probabilities summing above
+one, a negative hard label cross entropy, and a candidate token
+recorded twice in one support are faults; a single candidate
+position carries no distributional signal and is not informative.
+Top-one agreement, the mean teacher and student support mass, the
+mean divergence, and the tempered entropies are reported and
+gated only when claimed. Thin evidence reads `unknown`: too few
+informative positions, no temperature declared, hard label terms
+missing under a blended recipe, or recorded losses and KL values
+missing while required. A proven fault reads `unsound` at any
+sample size; the floors only gate a clean verdict.
+
+```python
+import math
+
+from agent_eval import (
+    DistillationPosition, audit_distillation, distillation_kl,
+    distillation_loss)
+
+def log_softmax(values):
+    peak = max(values)
+    total = peak + math.log(sum(math.exp(v - peak) for v in values))
+    return tuple(v - total for v in values)
+
+positions = []
+for i in range(40):
+    position = DistillationPosition(
+        f"pos-{i}", f"seq-{i // 8}",
+        teacher_logps=log_softmax([3.0 - 0.8 * k for k in range(6)]),
+        student_logps=log_softmax([1.2 - 0.15 * k for k in range(6)]),
+        candidate_ids=tuple(range(100, 106)), hard_label_ce=0.3)
+    positions.append(DistillationPosition(
+        position.position_id, position.sequence_id,
+        position.teacher_logps, position.student_logps,
+        candidate_ids=position.candidate_ids,
+        recorded_loss=distillation_loss(position, temperature=2.0),
+        recorded_kl=distillation_kl(position, temperature=2.0),
+        hard_label_ce=0.3))
+summary = audit_distillation("run", positions, temperature=2.0)
+print(summary.verdict)
+# sound: recorded losses match the declared forward recipe at
+# temperature 2.0 and alpha 1.0 across 40 informative positions
+```
+
+`examples/distillation_audit.py` works seeded constructed
+positions. The clean forward, reverse, and blended recipes each
+read `sound` on their own terms; losses recorded without the
+temperature square read `unsound` at 40 mismatches with largest
+error 0.4185, untempered losses under a temperature two claim at
+40 mismatches with largest error 0.1790, reverse KL under a
+forward claim at 40 mismatches with largest error 0.0557, and a
+dropped hard label term at 40 mismatches with largest error
+0.0777. One swapped teacher and student row reads `unsound`, and
+a top-k support carrying half the teacher mass against a claimed
+0.9 bound reads `unsound` at 0.5000. Eight positions and no
+declared temperature each read `unknown`. The positions are
+constructed; nothing ran a model or a trainer. The audit checks
+recorded positions, not the trainer and not the teacher: teacher
+mass outside the recorded support, student mass outside the
+recorded candidates, and a teacher that is simply wrong all pass
+here as long as the arithmetic is consistent and any claimed
+support mass bound is met.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 176 seeded faults
+faults and check they are caught. `benchmark` runs 184 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2414,18 +2508,25 @@ and rejected DPO columns swapped after logging, an identical DPO
 pair with differing log probabilities, the same DPO pair recorded
 with labels both ways, sum log probabilities under a simpo claim,
 eight DPO pairs presented as proven preference arithmetic, DPO
-margins claimed with no beta declared, and clean DPO pairs flagged
-as unsound.
+margins claimed with no beta declared, clean DPO pairs flagged
+as unsound, distillation losses recorded without the temperature
+square, untempered distillation losses under a temperature two
+claim, reverse KL distillation recorded under a forward claim, a
+hard label term dropped from a blended distillation loss, teacher
+and student distillation columns swapped after logging, eight
+distillation positions presented as proven arithmetic, distillation
+losses claimed with no temperature declared, and clean distillation
+positions flagged as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 176/176 caught
+seeded faults: 184/184 caught
 ```
 
-Current result: 176 of 176 caught. `benchmarks/seeded_faults.py` writes
+Current result: 184 of 184 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2586,7 +2687,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 1024 tests
+Ran 1079 tests
 
 OK
 ```
@@ -2601,8 +2702,8 @@ quantization audit, speculative decoding audit, gradient
 norm audit, checkpoint resume audit, gradient all-reduce and
 tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
-audit, paged KV block table audit, GRPO advantage audit,
-leaderboard, seeded
+audit, paged KV block table audit, GRPO advantage audit, DPO
+preference pair audit, distillation audit, leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -2616,7 +2717,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.32.0},
+  version = {0.33.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

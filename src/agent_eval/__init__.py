@@ -169,6 +169,19 @@ from .paged_kv_audit import (
     paged_kv_markdown,
     shared_blocks_needed_for_fault_tolerance,
 )
+from .distillation_audit import (
+    DIRECTIONS,
+    DistillationPosition,
+    DistillationPositionSummary,
+    DistillationSummary,
+    DistillationThresholds,
+    audit_distillation,
+    distillation_kl,
+    distillation_loss,
+    distillation_markdown,
+    positions_needed_for_fault_tolerance,
+    tempered_logprob_distribution,
+)
 from .dpo_audit import (
     DPOPairSummary,
     DPOSummary,
@@ -293,7 +306,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.30.0"
+__version__ = "0.33.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -315,6 +328,8 @@ __all__ = [
     "JudgeBiasThresholds", "JudgeCalibration",
     "LogprobMismatchSummary", "LogprobMismatchThresholds",
     "DPOPairSummary", "DPOSummary", "DPOThresholds", "PreferencePair",
+    "DIRECTIONS", "DistillationPosition", "DistillationPositionSummary",
+    "DistillationSummary", "DistillationThresholds",
     "BlockTable", "BlockTableSummary", "PagedKVSummary",
     "PagedKVThresholds",
     "ATTENTION_MODES", "PackedSequence", "PackingSequenceSummary",
@@ -355,6 +370,9 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_distillation", "distillation_kl", "distillation_loss",
+    "distillation_markdown", "positions_needed_for_fault_tolerance",
+    "tempered_logprob_distribution",
     "audit_dpo", "dpo_markdown", "implicit_rewards", "pair_margin",
     "preference_loss", "preference_pairs_needed_for_fault_tolerance",
     "audit_grpo", "group_advantages",

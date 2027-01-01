@@ -1,6 +1,6 @@
 {
-  "total": 176,
-  "caught": 176,
+  "total": 184,
+  "caught": 184,
   "missed": [],
   "results": [
     {
@@ -1056,6 +1056,54 @@
     {
       "fault": "clean DPO pairs flagged as unsound",
       "mechanism": "DPO audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "distillation losses recorded without the temperature square",
+      "mechanism": "distillation audit loss recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "untempered distillation losses under a temperature two claim",
+      "mechanism": "distillation audit loss recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "reverse KL distillation recorded under a forward claim",
+      "mechanism": "distillation audit direction recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "hard label term dropped from a blended distillation loss",
+      "mechanism": "distillation audit blend recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "teacher and student distillation columns swapped after logging",
+      "mechanism": "distillation audit loss recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "eight distillation positions presented as proven arithmetic",
+      "mechanism": "distillation audit informative position floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "distillation losses claimed with no temperature declared",
+      "mechanism": "distillation audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean distillation positions flagged as unsound",
+      "mechanism": "distillation audit false positive guard",
       "caught": true,
       "error": null
     }

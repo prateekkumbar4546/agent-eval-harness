@@ -9,6 +9,7 @@ reported by name. This measures the harness, not any agent.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from dataclasses import replace
 from typing import Any, Callable
@@ -24,6 +25,12 @@ from .graders import grade
 from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
+from .distillation_audit import (
+    DistillationPosition,
+    audit_distillation,
+    distillation_kl,
+    distillation_loss,
+)
 from .dpo_audit import (
     PreferencePair,
     audit_dpo,
@@ -642,6 +649,58 @@ def _dpo_verdict(kind: str) -> str:
     if kind == "undeclared":
         overrides = {}
     return audit_dpo("run", pairs, **overrides).verdict
+
+
+def _distillation_positions(kind: str) -> list[DistillationPosition]:
+    def log_softmax(values: list[float]) -> tuple[float, ...]:
+        peak = max(values)
+        total = peak + math.log(sum(math.exp(v - peak) for v in values))
+        return tuple(v - total for v in values)
+
+    positions = []
+    for index in range(40):
+        teacher_logits = [
+            3.0 - 0.8 * k + 0.05 * ((index + k) % 3) for k in range(6)]
+        student_logits = [
+            1.2 - 0.15 * k + 0.04 * ((index * 2 + k) % 4)
+            for k in range(6)]
+        position = DistillationPosition(
+            f"pos-{index}", f"seq-{index // 8}",
+            teacher_logps=log_softmax(teacher_logits),
+            student_logps=log_softmax(student_logits),
+            candidate_ids=tuple(range(100, 106)),
+            hard_label_ce=0.3 + 0.01 * (index % 5))
+        if kind == "no_square":
+            loss = distillation_kl(position, 2.0)
+        elif kind == "untempered":
+            loss = distillation_loss(position, 1.0)
+        elif kind == "wrong_direction":
+            loss = distillation_loss(position, 2.0, "reverse")
+        elif kind == "dropped_hard":
+            loss = distillation_loss(position, 2.0, "forward", 1.0)
+        else:
+            loss = distillation_loss(position, 2.0)
+        positions.append(replace(
+            position, recorded_loss=loss,
+            recorded_kl=distillation_kl(position, 2.0)))
+    if kind == "swapped":
+        first = positions[0]
+        positions[0] = replace(
+            first, teacher_logps=first.student_logps,
+            student_logps=first.teacher_logps)
+    return positions
+
+
+def _distillation_verdict(kind: str) -> str:
+    positions = _distillation_positions(kind)
+    if kind == "thin":
+        positions = positions[:8]
+    overrides: dict[str, Any] = {"temperature": 2.0}
+    if kind == "dropped_hard":
+        overrides["alpha"] = 0.7
+    if kind == "undeclared":
+        overrides = {}
+    return audit_distillation("run", positions, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1551,6 +1610,30 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean DPO pairs flagged as unsound",
          "DPO audit false positive guard",
          lambda: _dpo_verdict("clean") == "sound"),
+        ("distillation losses recorded without the temperature square",
+         "distillation audit loss recomputation",
+         lambda: _distillation_verdict("no_square") == "unsound"),
+        ("untempered distillation losses under a temperature two claim",
+         "distillation audit loss recomputation",
+         lambda: _distillation_verdict("untempered") == "unsound"),
+        ("reverse KL distillation recorded under a forward claim",
+         "distillation audit direction recomputation",
+         lambda: _distillation_verdict("wrong_direction") == "unsound"),
+        ("hard label term dropped from a blended distillation loss",
+         "distillation audit blend recomputation",
+         lambda: _distillation_verdict("dropped_hard") == "unsound"),
+        ("teacher and student distillation columns swapped after logging",
+         "distillation audit loss recomputation",
+         lambda: _distillation_verdict("swapped") == "unsound"),
+        ("eight distillation positions presented as proven arithmetic",
+         "distillation audit informative position floor",
+         lambda: _distillation_verdict("thin") == "unknown"),
+        ("distillation losses claimed with no temperature declared",
+         "distillation audit recipe provenance",
+         lambda: _distillation_verdict("undeclared") == "unknown"),
+        ("clean distillation positions flagged as unsound",
+         "distillation audit false positive guard",
+         lambda: _distillation_verdict("clean") == "sound"),
     ]
 
 

@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.33.0 (2027-01-01)
+
+Knowledge distillation audit. Distillation trains a student model
+on a teacher distribution instead of, or alongside, hard labels,
+and the declared recipe has four moving parts: the temperature
+that softens both distributions, the square of the temperature
+that scales the soft loss, the direction of the divergence, and
+the blend weight against the hard label term. A dropped
+temperature square, reverse KL recorded under a forward claim, a
+hard label term missing from the blend, or a top-k support that
+carries little of the teacher mass still trains, on a signal
+nobody declared.
+
+- `DistillationPosition` carries a position id, a sequence id,
+  and the teacher and student log probabilities over the same
+  candidate tokens in the same order, plus optional candidate
+  token ids, recorded loss, recorded KL, and hard label cross
+  entropy. `audit_distillation` recomputes losses under the
+  declared recipe (temper both distributions over the recorded
+  support at the declared temperature, take the divergence in the
+  declared `forward` or `reverse` direction, scale by the square
+  of the temperature, weight by `alpha`, add the hard label term
+  weighted by one minus `alpha`) and reports informative and
+  single candidate positions, loss and KL mismatches with the
+  largest errors, invalid values, duplicate candidate positions,
+  mean KL and loss, top-one agreement, mean teacher and student
+  support mass, and tempered entropies, with the worst positions
+  named. Top-one agreement, teacher support mass, and mean KL
+  are gated only when claimed. Thin evidence (too few
+  informative positions, no temperature declared, hard label
+  terms missing under a blended recipe, recorded losses and KL
+  values missing while required) reads `unknown`; a proven fault
+  reads `unsound` at any sample size.
+- `examples/distillation_audit.py` works seeded constructed
+  positions. Clean forward, reverse, and blended recipes read
+  `sound`; losses recorded without the temperature square read
+  `unsound` at 40 mismatches, largest error 0.4185; untempered
+  losses under a temperature two claim read `unsound` at 40
+  mismatches, largest error 0.1790; reverse KL under a forward
+  claim reads `unsound` at 40 mismatches, largest error 0.0557;
+  a dropped hard label term reads `unsound` at 40 mismatches,
+  largest error 0.0777; one swapped teacher and student row and
+  a top-k support carrying half the teacher mass against a
+  claimed 0.9 bound each read `unsound`; eight positions and no
+  declared temperature read `unknown`.
+- Helpers: `tempered_logprob_distribution`, `distillation_kl`,
+  `distillation_loss`, `positions_needed_for_fault_tolerance`,
+  and `distillation_markdown`.
+- Seeded-fault benchmark grows to 184 faults: losses without the
+  temperature square, untempered losses under a tempered claim,
+  reverse KL under a forward claim, a dropped hard label term,
+  swapped teacher and student columns, thin and undeclared recipe
+  claims, and a clean false positive guard. 184 of 184 caught.
+- Positions are constructed; nothing ran a model or a trainer.
+  The audit checks recorded positions, not the trainer and not
+  the teacher, so teacher mass outside the recorded support,
+  student mass outside the recorded candidates, and a teacher
+  that is simply wrong pass here as long as the arithmetic is
+  consistent and any claimed support mass bound is met.
+
 ## 0.32.0 (2026-12-31)
 
 DPO preference pair audit. Direct Preference Optimization turns a
