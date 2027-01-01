@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.38.0 (2027-01-01)
+
+Checkpoint shard audit. A ZeRO or FSDP style sharded checkpoint is
+usually declared complete because every rank wrote a file and the
+loader did not raise, but completeness is slice arithmetic: the
+flattened element ranges saved across ranks must partition each
+tensor exactly once. A boundary computed from a padded flattened
+size saves padding as real data, an off by one drops one element
+and duplicates its neighbour, a stale shard leaves one range
+covered twice and another missing, and optimiser moments sharded
+on a different partition than their parameters resume attached to
+the wrong elements. None of that shows in a file count, and
+training resumes either way.
+
+- `CheckpointTensor` carries a manifest name, flattened element
+  count, dtype, and optionally expected probe values;
+  `CheckpointShard` carries the rank, tensor, half open element
+  range, state kind (`parameter`, `exp_avg`, `exp_avg_sq`, or
+  `other`), dtype, optional trailing padding count, recorded byte
+  size, and optional slice values. `audit_checkpoint_shards`
+  recomputes coverage per tensor and state kind with gap and
+  overlapped elements counted separately, padding never counting
+  as coverage, stored bytes from stored elements at the dtype
+  width, padding fraction, and rank balance ratio. A slice past
+  the tensor end, a tensor outside the manifest, a repeated shard
+  id, a rank outside the declared world, a dtype differing from
+  the manifest, recorded or claimed bytes disagreeing with the
+  recomputed sums, and padding or balance past a claimed bound
+  are faults. Required optimiser state kinds must cover the same
+  full range as the parameters, and where probe values are
+  supplied the parameter slices concatenated in range order must
+  reconstruct the manifest values, with mismatch count and
+  largest error reported. Completeness claimed with no state
+  requirement declared, too few manifest tensors, no world size
+  declared, and reconstruction required without values read
+  `unknown`; a proven fault reads `unsound` at any sample size.
+- Helpers: `coverage_gaps`, `slices_overlap_elements`,
+  `expected_shard_bytes`, `reconstruct_values`, `reshard_plan`
+  for the balanced slices a resume at a different world size
+  needs, and `tensors_needed_for_floor`, plus the state kind and
+  dtype width tables.
+- `examples/checkpoint_shard_audit.py` works a constructed
+  manifest of 12 tensors over 4 ranks with Adam state beside the
+  parameters, 144 shards in all. Clean records read `sound` at
+  8203 of 8203 elements covered, balance ratio 1.0015, and 98436
+  stored bytes; a stale shard repeating its neighbour range reads
+  `unsound` at 250 gap and 250 overlapped elements, padding saved
+  as three real elements past a tensor end, the Adam second
+  moment missing for two tensors under a completeness claim,
+  total bytes claimed for parameters only at 32812 against the
+  recomputed 98436, and one slice holding shifted values at 128
+  reconstruction mismatches. Three tensors, no world size
+  declared, and completeness claimed with optimiser state
+  undeclared each read `unknown`.
+- Seeded-fault benchmark grows to 230 faults: checkpoint shard
+  gap, stale overlap, padding as data, missing moment, bytes
+  underclaimed, and shifted values faults, thin manifest and
+  undeclared world size guards, plus a clean false positive
+  guard. 230 of 230 caught. A seeded sweep in the tests runs 12
+  checkpoint shard fault families across 10 seeds each, 120 of
+  120 detected, with 10 clean shard sets and 0 false positives.
+- Records are constructed; nothing read a checkpoint file or ran
+  a trainer, and ranges, dtypes, byte counts, and probe values
+  are taken as given. The audit checks recorded ranges, not the
+  bytes on disk: a correctly ranged shard holding stale or
+  corrupt values passes unless probe values were supplied for
+  that tensor, checksums are not recomputed, and a tensor missing
+  from both the manifest and the shards cannot be ruled out.
+
 ## 0.37.0 (2027-01-01)
 
 Best of n selection audit. Sampling n candidates and keeping the

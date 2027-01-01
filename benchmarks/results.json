@@ -1,6 +1,6 @@
 {
-  "total": 221,
-  "caught": 221,
+  "total": 230,
+  "caught": 230,
   "missed": [],
   "results": [
     {
@@ -1326,6 +1326,60 @@
     {
       "fault": "clean best of n candidate sets flagged as unsound",
       "mechanism": "best of n audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean checkpoint shards flagged as unsound",
+      "mechanism": "checkpoint shard audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "checkpoint shard missing under a completeness claim",
+      "mechanism": "checkpoint shard audit coverage recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "stale checkpoint shard repeating a neighbour range",
+      "mechanism": "checkpoint shard audit overlap accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "checkpoint padding saved as real elements",
+      "mechanism": "checkpoint shard audit range bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "Adam second moment missing under a completeness claim",
+      "mechanism": "checkpoint shard audit optimiser pairing",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "checkpoint bytes claimed for parameters only",
+      "mechanism": "checkpoint shard audit byte accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "checkpoint slice values shifted against the manifest",
+      "mechanism": "checkpoint shard audit reconstruction check",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three checkpoint tensors presented as proven complete",
+      "mechanism": "checkpoint shard audit tensor floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "checkpoint shards claimed with no world size declared",
+      "mechanism": "checkpoint shard audit recipe provenance",
       "caught": true,
       "error": null
     }

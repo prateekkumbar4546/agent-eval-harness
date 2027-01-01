@@ -30,6 +30,23 @@ from .cache_audit import (
     compare_cache_runs,
     summarise_cache_run,
 )
+from .checkpoint_shard_audit import (
+    DTYPE_BYTES,
+    STATE_KINDS,
+    CheckpointShard,
+    CheckpointShardSummary,
+    CheckpointShardThresholds,
+    CheckpointTensor,
+    TensorShardSummary,
+    audit_checkpoint_shards,
+    checkpoint_shard_markdown,
+    coverage_gaps,
+    expected_shard_bytes,
+    reconstruct_values,
+    reshard_plan,
+    slices_overlap_elements,
+    tensors_needed_for_floor,
+)
 from .agents import AGENTS, bad_agent, empty_agent, expensive_agent, good_agent
 from .best_of_n_audit import (
     TIE_RULES,
@@ -358,7 +375,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.37.0"
+__version__ = "0.38.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -403,6 +420,13 @@ __all__ = [
     "SpeculativeProbe", "SpeculativeSliceSummary", "SpeculativeSummary", "SpeculativeThresholds",
     "StatisticalComparison", "TaskRepeatability", "TaskSampling", "TaskStability", "TaskTrend", "TrendSummary",
     "CheckpointEval", "CheckpointVerdict", "Suite", "SuiteError", "Task", "TaskOutcome", "ToolCall", "TrainingContract", "TrainingRunSummary",
+    "DTYPE_BYTES", "STATE_KINDS", "CheckpointShard",
+    "CheckpointShardSummary", "CheckpointShardThresholds",
+    "CheckpointTensor", "TensorShardSummary",
+    "audit_checkpoint_shards", "checkpoint_shard_markdown",
+    "coverage_gaps", "expected_shard_bytes", "reconstruct_values",
+    "reshard_plan", "slices_overlap_elements",
+    "tensors_needed_for_floor",
     "argmax_candidate", "audit_best_of_n", "best_of_n_markdown",
     "oracle_regret", "pass_at_k_coverage",
     "prompts_needed_for_fault_tolerance", "rank_correlation",

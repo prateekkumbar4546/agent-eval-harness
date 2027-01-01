@@ -24,6 +24,13 @@ from .best_of_n_audit import (
     audit_best_of_n,
     oracle_regret,
 )
+from .checkpoint_shard_audit import (
+    CheckpointShard,
+    CheckpointTensor,
+    audit_checkpoint_shards,
+    expected_shard_bytes,
+    reshard_plan,
+)
 from .cache_audit import RequestCacheRecord, compare_cache_runs
 from .context_audit import ContextProbe, audit_context_claim
 from .contamination_audit import PerturbedProbe, audit_contamination
@@ -1034,6 +1041,83 @@ def _best_of_n_verdict(kind: str) -> str:
         overrides["thresholds"] = BestOfNThresholds(
             max_duplicate_fraction=0.1)
     return audit_best_of_n("run", prompts, **overrides).verdict
+
+
+def _checkpoint_shard_records():
+    sizes = [1000, 768, 512, 257, 2048, 384, 129, 640, 96, 1536,
+             33, 800]
+    tensors = []
+    shards = []
+    for index, numel in enumerate(sizes):
+        values = tuple(((index + 1) * 100000 + i) / 1000.0
+                       for i in range(numel))
+        tensor = CheckpointTensor(
+            f"layer{index}.weight", numel, values=values)
+        tensors.append(tensor)
+        for kind in ("parameter", "exp_avg", "exp_avg_sq"):
+            for rank, start, end in reshard_plan(tensor, 4):
+                shard = CheckpointShard(
+                    f"{tensor.name}:{kind}:rank{rank}", rank,
+                    tensor.name, start, end, state_kind=kind,
+                    values=values[start:end]
+                    if kind == "parameter" else None)
+                shards.append(replace(
+                    shard,
+                    recorded_bytes=expected_shard_bytes(shard)))
+    return tensors, shards
+
+
+def _checkpoint_shard_verdict(kind: str) -> str:
+    tensors, shards = _checkpoint_shard_records()
+
+    def find(tensor, state_kind, rank):
+        return next(s for s in shards if s.tensor == tensor
+                    and s.state_kind == state_kind
+                    and s.rank == rank)
+
+    overrides: dict[str, Any] = {
+        "world_size": 4,
+        "required_state_kinds": ("exp_avg", "exp_avg_sq"),
+    }
+    if kind == "gap":
+        dropped = find("layer0.weight", "parameter", 2)
+        shards = [s for s in shards if s is not dropped]
+        overrides["claimed_complete"] = True
+    elif kind == "stale_overlap":
+        target = find("layer0.weight", "parameter", 2)
+        neighbour = find("layer0.weight", "parameter", 1)
+        shards = [replace(s, start=neighbour.start,
+                          end=neighbour.end,
+                          values=neighbour.values)
+                  if s is target else s for s in shards]
+    elif kind == "padding_as_data":
+        last = find("layer3.weight", "parameter", 3)
+        shards = [replace(s, end=s.end + 3,
+                          values=s.values + (0.0, 0.0, 0.0),
+                          recorded_bytes=None)
+                  if s is last else s for s in shards]
+    elif kind == "missing_moment":
+        shards = [s for s in shards
+                  if not (s.state_kind == "exp_avg_sq"
+                          and s.tensor == "layer1.weight")]
+        overrides["claimed_complete"] = True
+    elif kind == "bytes_underclaimed":
+        overrides["claimed_total_bytes"] = sum(
+            expected_shard_bytes(s) for s in shards
+            if s.state_kind == "parameter")
+    elif kind == "shifted_values":
+        target = find("layer2.weight", "parameter", 0)
+        shards = [replace(s, values=tuple(v + 1.0 for v in s.values))
+                  if s is target else s for s in shards]
+    elif kind == "thin":
+        names = {t.name for t in tensors[:3]}
+        tensors = tensors[:3]
+        shards = [s for s in shards if s.tensor in names]
+    elif kind == "undeclared":
+        overrides = {"required_state_kinds":
+                     ("exp_avg", "exp_avg_sq")}
+    return audit_checkpoint_shards(
+        "run", tensors, shards, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -2081,6 +2165,39 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean best of n candidate sets flagged as unsound",
          "best of n audit false positive guard",
          lambda: _best_of_n_verdict("clean") == "sound"),
+        ("clean checkpoint shards flagged as unsound",
+         "checkpoint shard audit false positive guard",
+         lambda: _checkpoint_shard_verdict("clean") == "sound"),
+        ("checkpoint shard missing under a completeness claim",
+         "checkpoint shard audit coverage recomputation",
+         lambda: _checkpoint_shard_verdict("gap") == "unsound"),
+        ("stale checkpoint shard repeating a neighbour range",
+         "checkpoint shard audit overlap accounting",
+         lambda: _checkpoint_shard_verdict("stale_overlap")
+         == "unsound"),
+        ("checkpoint padding saved as real elements",
+         "checkpoint shard audit range bound",
+         lambda: _checkpoint_shard_verdict("padding_as_data")
+         == "unsound"),
+        ("Adam second moment missing under a completeness claim",
+         "checkpoint shard audit optimiser pairing",
+         lambda: _checkpoint_shard_verdict("missing_moment")
+         == "unsound"),
+        ("checkpoint bytes claimed for parameters only",
+         "checkpoint shard audit byte accounting",
+         lambda: _checkpoint_shard_verdict("bytes_underclaimed")
+         == "unsound"),
+        ("checkpoint slice values shifted against the manifest",
+         "checkpoint shard audit reconstruction check",
+         lambda: _checkpoint_shard_verdict("shifted_values")
+         == "unsound"),
+        ("three checkpoint tensors presented as proven complete",
+         "checkpoint shard audit tensor floor",
+         lambda: _checkpoint_shard_verdict("thin") == "unknown"),
+        ("checkpoint shards claimed with no world size declared",
+         "checkpoint shard audit recipe provenance",
+         lambda: _checkpoint_shard_verdict("undeclared")
+         == "unknown"),
     ]
 
 

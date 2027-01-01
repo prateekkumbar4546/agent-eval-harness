@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 221/221
+seeded faults caught: 230/230
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2743,10 +2743,107 @@ produce, and the inflation number is a descriptive gap on these
 prompts, not a causal estimate separating a noisy verifier from a
 hard prompt mix.
 
+## Checkpoint shard audit: completeness is slice arithmetic
+
+A sharded checkpoint in the ZeRO or FSDP style is usually declared
+complete because every rank wrote a file and the loader did not
+raise. The completeness lives in the flattened element ranges: the
+slices saved across ranks must partition each tensor exactly once.
+A slice boundary computed from a padded flattened size saves
+padding as real data, an off by one at a boundary drops one element
+and duplicates its neighbour, a stale shard from the previous save
+leaves one range covered twice and another missing, and optimiser
+moments sharded on a different partition than their parameters
+resume attached to the wrong elements. A file count sees none of
+this, and training resumes either way.
+
+`audit_checkpoint_shards` judges the claim from a caller supplied
+manifest and shard records. Each `CheckpointTensor` carries a name,
+flattened element count, dtype, and optionally expected probe
+values; each `CheckpointShard` carries the rank, tensor, half open
+element range, state kind (`parameter`, `exp_avg`, `exp_avg_sq`, or
+`other`), dtype, optional trailing padding count, recorded byte
+size, and optional slice values. Coverage is recomputed per tensor
+and state kind with gaps and overlapped elements counted separately,
+padding never counts as coverage, and a slice reaching past the
+tensor end, naming a tensor outside the manifest, repeating a shard
+id, or sitting outside the declared world is a fault. Stored bytes
+recompute from stored elements at the dtype width, so a total
+claimed for parameters only next to a checkpoint that also stores
+two Adam moments does not add up, and a shard dtype that differs
+from the manifest is a fault rather than a silent cast. Padding
+fraction and rank balance ratio, heaviest over lightest stored
+elements, are reported and gated when bounds are claimed. Required
+optimiser state kinds must cover the same full range as the
+parameters; claiming completeness with no state requirement declared
+reads `unknown`, because parameter coverage alone says nothing about
+the optimiser. Where probe values are supplied, the parameter
+slices concatenated in range order must reconstruct the manifest
+values, with mismatch count and largest error reported.
+`reshard_plan` computes the balanced contiguous slices a resume at a
+different world size needs, so the new partition can be audited
+before anything is loaded. Thin evidence reads `unknown`: too few
+manifest tensors, no world size declared, or reconstruction required
+without values. A proven fault reads `unsound` at any sample size.
+
+```python
+from dataclasses import replace
+
+from agent_eval import (
+    CheckpointShard, CheckpointTensor, audit_checkpoint_shards,
+    expected_shard_bytes, reshard_plan)
+
+sizes = [1000, 768, 512, 257, 2048, 384, 129, 640, 96, 1536, 33, 800]
+tensors, shards = [], []
+for index, numel in enumerate(sizes):
+    values = tuple(((index + 1) * 100000 + i) / 1000.0
+                   for i in range(numel))
+    tensor = CheckpointTensor(f"layer{index}.weight", numel,
+                              values=values)
+    tensors.append(tensor)
+    for kind in ("parameter", "exp_avg", "exp_avg_sq"):
+        for rank, start, end in reshard_plan(tensor, 4):
+            shard = CheckpointShard(
+                f"{tensor.name}:{kind}:rank{rank}", rank, tensor.name,
+                start, end, state_kind=kind,
+                values=values[start:end]
+                if kind == "parameter" else None)
+            shards.append(replace(
+                shard, recorded_bytes=expected_shard_bytes(shard)))
+summary = audit_checkpoint_shards(
+    "run", tensors, shards, world_size=4,
+    required_state_kinds=("exp_avg", "exp_avg_sq"),
+    claimed_complete=True,
+    claimed_total_bytes=sum(expected_shard_bytes(s) for s in shards),
+    max_padding_fraction=0.05, max_balance_ratio=1.5)
+print(summary.verdict)
+# sound: 12 tensors partition exactly once across 144 shards, 8203
+# of 8203 elements covered, balance ratio 1.0015, 98436 stored bytes
+```
+
+`examples/checkpoint_shard_audit.py` works a constructed manifest
+of 12 tensors over 4 ranks with Adam state beside the parameters.
+The clean records read `sound` at 8203 of 8203 elements covered,
+balance ratio 1.0015, and 98436 stored bytes; a stale shard
+repeating its neighbour range reads `unsound` at 250 gap and 250
+overlapped elements, padding saved as three real elements past a
+tensor end, the Adam second moment missing for two tensors under a
+completeness claim, total bytes claimed for parameters only at
+32812 against the recomputed 98436, and one slice holding shifted
+values at 128 reconstruction mismatches. Three tensors, no world
+size declared, and completeness claimed with optimiser state
+undeclared each read `unknown`. The records are constructed;
+nothing read a checkpoint file or ran a trainer. The audit checks
+recorded ranges, not the bytes on disk: a correctly ranged shard
+holding stale or corrupt values passes unless probe values were
+supplied for that tensor, checksums are not recomputed, and a
+tensor missing from both the manifest and the shards cannot be
+ruled out.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 221 seeded faults
+faults and check they are caught. `benchmark` runs 230 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2902,10 +2999,10 @@ $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 221/221 caught
+seeded faults: 230/230 caught
 ```
 
-Current result: 221 of 221 caught. `benchmarks/seeded_faults.py` writes
+Current result: 230 of 230 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -3083,7 +3180,8 @@ tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
 audit, paged KV block table audit, GRPO advantage and objective audit, DPO
 preference pair audit, distillation audit, PPO audit, reward
-model audit, best of n selection audit, leaderboard, seeded
+model audit, best of n selection audit, checkpoint shard audit,
+leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
 the unittest suite, `benchmarks/` the seeded-fault runner and its
@@ -3097,7 +3195,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.37.0},
+  version = {0.38.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }
