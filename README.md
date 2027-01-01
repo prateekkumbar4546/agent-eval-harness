@@ -2281,7 +2281,7 @@ beta 0.1 claim read `unsound` at 40 margin mismatches with largest
 error 4.2544. One swapped pair, one identical pair with differing log
 probabilities, one pair recorded with labels both ways, and sum log
 probabilities under a simpo claim (40 mismatches, largest error
-65.5558) each read `unsound`. Eight pairs and no declared beta each
+79.1758) each read `unsound`. Eight pairs and no declared beta each
 read `unknown`. The pairs are constructed; nothing ran a model or a
 trainer. The audit checks recorded pairs, not the trainer and not the
 labels: a preference label that is simply wrong, a chosen completion

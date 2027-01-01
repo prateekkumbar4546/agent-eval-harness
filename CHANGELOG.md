@@ -37,7 +37,7 @@ still trains, on a signal nobody declared.
   pair with differing log probabilities, and one pair recorded with
   labels both ways each read `unsound`; sum log probabilities under
   a simpo claim read `unsound` at 40 mismatches, largest error
-  65.5558; eight pairs and no declared beta read `unknown`.
+  79.1758; eight pairs and no declared beta read `unknown`.
 - Helpers: `pair_margin`, `preference_loss`, `implicit_rewards`,
   `preference_pairs_needed_for_fault_tolerance`, and `dpo_markdown`.
 - Seeded-fault benchmark grows to 176 faults: margins at the wrong
