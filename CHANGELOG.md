@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.32.0 (2026-12-31)
+
+DPO preference pair audit. Direct Preference Optimization turns a
+chosen and rejected pair into one margin, beta times the gap
+between policy movement toward the chosen completion relative to a
+frozen reference and movement toward the rejected one; SimPO drops
+the reference and compares length normalised average log
+probabilities against a target margin. A wrong beta, swapped chosen
+and rejected columns, sum log probabilities under a length
+normalised claim, or the same pair recorded with labels both ways
+still trains, on a signal nobody declared.
+
+- `PreferencePair` carries a pair id, a prompt id, and the chosen
+  and rejected policy log probabilities, plus optional reference
+  log probabilities, completion lengths, recorded margin, loss, and
+  implicit rewards, and content hashes. `audit_dpo` recomputes
+  margins under the declared recipe (`sigmoid` reference based, or
+  `simpo` reference free with `gamma`, with `label_smoothing` for
+  the conservative loss) and reports informative and identical
+  pairs, duplicate pairs, label conflicts, margin, loss, and reward
+  mismatches with the largest errors, invalid log probabilities,
+  identical pair log probability conflicts, margin accuracy, mean
+  margin and loss, the chosen implicit reward negative fraction,
+  and the length gap margin correlation, with the worst pairs
+  named. Accuracy, length correlation, identical fraction, and the
+  chosen reward sign are gated only when claimed. Thin evidence
+  (too few informative pairs, no beta declared, reference log
+  probabilities or lengths missing, recorded margins missing while
+  required) reads `unknown`; a proven fault reads `unsound` at any
+  sample size.
+- `examples/dpo_audit.py` works seeded constructed pairs for 40
+  prompts. Clean sigmoid and simpo recipes read `sound`; margins
+  recorded at beta 0.3 under a beta 0.1 claim read `unsound` at 40
+  mismatches, largest error 4.2544; one swapped pair, one identical
+  pair with differing log probabilities, and one pair recorded with
+  labels both ways each read `unsound`; sum log probabilities under
+  a simpo claim read `unsound` at 40 mismatches, largest error
+  65.5558; eight pairs and no declared beta read `unknown`.
+- Helpers: `pair_margin`, `preference_loss`, `implicit_rewards`,
+  `preference_pairs_needed_for_fault_tolerance`, and `dpo_markdown`.
+- Seeded-fault benchmark grows to 176 faults: margins at the wrong
+  beta, swapped columns, an identical pair with differing log
+  probabilities, labels recorded both ways, sum log probabilities
+  under a simpo claim, thin and undeclared recipe claims, and a
+  clean false positive guard. 176 of 176 caught.
+- Pairs are constructed; nothing ran a model or a trainer. The
+  audit checks recorded pairs, not the trainer and not the labels,
+  so a wrong preference label, a chosen completion that is easier
+  to tell apart for unintended reasons, and log probabilities
+  computed over prompt tokens as well as completion tokens pass
+  here.
+
 ## 0.31.0 (2026-12-31)
 
 GRPO group-relative advantage audit. Group Relative Policy

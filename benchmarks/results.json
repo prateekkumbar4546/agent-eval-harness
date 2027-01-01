@@ -1,6 +1,6 @@
 {
-  "total": 168,
-  "caught": 168,
+  "total": 176,
+  "caught": 176,
   "missed": [],
   "results": [
     {
@@ -1008,6 +1008,54 @@
     {
       "fault": "clean GRPO groups flagged as unsound",
       "mechanism": "GRPO audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "DPO margins recorded at beta 0.3 under a beta 0.1 claim",
+      "mechanism": "DPO audit margin recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "chosen and rejected DPO columns swapped after logging",
+      "mechanism": "DPO audit margin recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "identical DPO pair with differing log probabilities",
+      "mechanism": "DPO audit identical pair signal",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "same DPO pair recorded with labels both ways",
+      "mechanism": "DPO audit label conflict accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "sum log probabilities recorded under a simpo claim",
+      "mechanism": "DPO audit length normalisation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "eight DPO pairs presented as proven preference arithmetic",
+      "mechanism": "DPO audit informative pair floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "DPO margins claimed with no beta declared",
+      "mechanism": "DPO audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean DPO pairs flagged as unsound",
+      "mechanism": "DPO audit false positive guard",
       "caught": true,
       "error": null
     }

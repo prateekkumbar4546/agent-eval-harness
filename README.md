@@ -2204,10 +2204,95 @@ for every completion in a group, advantages applied to the wrong
 tokens, and token level loss aggregation across lengths all pass
 here.
 
+## DPO audit: the margin is the signal
+
+Direct Preference Optimization trains on chosen and rejected pairs
+for one prompt, and the loss is a logistic function of one number,
+the margin: beta times the gap between how much the policy moved
+toward the chosen completion relative to a frozen reference model
+and how much it moved toward the rejected one. SimPO drops the
+reference model and compares length normalised average log
+probabilities with a target margin subtracted. A bug in the margin
+does not raise: the loss still falls and the reported accuracy still
+climbs while the policy learns from a signal nobody declared. A beta
+in the config that is not the beta the margins were computed with
+rescales every update. Chosen and rejected columns swapped in a data
+join flip the lesson while the recorded margin still reads positive.
+Sum log probabilities fed to a length normalised recipe reward longer
+completions for their length alone. The same pair recorded with the
+labels both ways is two contradictory lessons.
+
+`audit_dpo` judges the claim from caller supplied recorded pairs.
+Each `PreferencePair` carries a pair id, a prompt id, and the policy
+log probabilities of the chosen and rejected completions, and
+optionally the reference log probabilities, completion lengths, the
+recorded margin, loss, and implicit rewards, and content hashes
+naming the two texts. Recorded margins must match the declared
+recipe recomputed from the recorded log probabilities: `sigmoid` is
+the reference based form, `simpo` the reference free length
+normalised form with target margin `gamma`, and `label_smoothing`
+mixes in the flipped loss term as in conservative DPO. A recorded
+loss must equal the logistic loss of the recomputed margin, and
+under `sigmoid` a recorded implicit reward must equal beta times the
+policy minus reference gap. A log probability above zero is a fault,
+identical chosen and rejected hashes with differing log probabilities
+are a fault, exact duplicates are counted but not gated, and the same
+prompt and hashes with labels reversed is a label conflict. Margin
+accuracy, the length gap margin correlation, the identical fraction,
+and the fraction of pairs whose chosen implicit reward is negative
+are reported and gated only when claimed. Thin evidence reads
+`unknown`: too few informative pairs, no beta declared, reference log
+probabilities or lengths missing for the declared recipe, or recorded
+margins and losses missing while required. A proven fault reads
+`unsound` at any sample size; the floors only gate a clean verdict.
+
+```python
+from agent_eval import PreferencePair, audit_dpo, pair_margin, preference_loss
+
+pairs = []
+for i in range(40):
+    pair = PreferencePair(
+        f"pair-{i}", f"prompt-{i}",
+        chosen_policy_logp=-20.0, rejected_policy_logp=-32.5,
+        chosen_reference_logp=-22.5, rejected_reference_logp=-30.0,
+        chosen_length_tokens=50, rejected_length_tokens=50,
+        chosen_hash=f"chosen-{i}", rejected_hash=f"rejected-{i}")
+    margin = pair_margin(pair, beta=0.1)
+    pairs.append(PreferencePair(
+        pair.pair_id, pair.prompt_id,
+        pair.chosen_policy_logp, pair.rejected_policy_logp,
+        chosen_reference_logp=pair.chosen_reference_logp,
+        rejected_reference_logp=pair.rejected_reference_logp,
+        chosen_length_tokens=50, rejected_length_tokens=50,
+        recorded_margin=margin,
+        recorded_loss=preference_loss(margin),
+        chosen_hash=pair.chosen_hash,
+        rejected_hash=pair.rejected_hash))
+summary = audit_dpo("run", pairs, beta=0.1)
+print(summary.verdict)
+# sound: recorded margins match the declared sigmoid recipe at beta
+# 0.1 across 40 informative pairs
+```
+
+`examples/dpo_audit.py` works seeded constructed pairs for 40
+prompts. The clean sigmoid recipe and the clean simpo recipe each
+read `sound` on their own terms; margins recorded at beta 0.3 under a
+beta 0.1 claim read `unsound` at 40 margin mismatches with largest
+error 4.2544. One swapped pair, one identical pair with differing log
+probabilities, one pair recorded with labels both ways, and sum log
+probabilities under a simpo claim (40 mismatches, largest error
+65.5558) each read `unsound`. Eight pairs and no declared beta each
+read `unknown`. The pairs are constructed; nothing ran a model or a
+trainer. The audit checks recorded pairs, not the trainer and not the
+labels: a preference label that is simply wrong, a chosen completion
+that is easier to tell apart for reasons the run did not intend, and
+log probabilities computed over the prompt tokens as well as the
+completion all pass here as long as the arithmetic is consistent.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 168 seeded faults
+faults and check they are caught. `benchmark` runs 176 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2323,18 +2408,24 @@ claim, a stale nonzero advantage inside a degenerate GRPO group, a
 GRPO group two completions short of the declared size, an
 importance ratio past the clip range flagged unclipped, four GRPO
 groups presented as proven advantage arithmetic, GRPO advantages
-claimed with no normalisation declared, and clean GRPO groups
-flagged as unsound.
+claimed with no normalisation declared, clean GRPO groups
+flagged as unsound, DPO margins recorded at the wrong beta, chosen
+and rejected DPO columns swapped after logging, an identical DPO
+pair with differing log probabilities, the same DPO pair recorded
+with labels both ways, sum log probabilities under a simpo claim,
+eight DPO pairs presented as proven preference arithmetic, DPO
+margins claimed with no beta declared, and clean DPO pairs flagged
+as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 168/168 caught
+seeded faults: 176/176 caught
 ```
 
-Current result: 168 of 168 caught. `benchmarks/seeded_faults.py` writes
+Current result: 176 of 176 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -2525,7 +2616,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.31.0},
+  version = {0.32.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

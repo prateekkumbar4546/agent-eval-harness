@@ -24,6 +24,13 @@ from .graders import grade
 from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
+from .dpo_audit import (
+    PreferencePair,
+    audit_dpo,
+    implicit_rewards,
+    pair_margin,
+    preference_loss,
+)
 from .grpo_audit import GRPOCompletion, GRPOGroup, audit_grpo, group_advantages
 from .judge_bias import PairwiseJudgement, audit_judge_bias
 from .loss_reduction_audit import (
@@ -573,6 +580,68 @@ def _grpo_verdict(kind: str) -> str:
     if kind == "undeclared":
         overrides["normalisation"] = None
     return audit_grpo("run", groups, **overrides).verdict
+
+
+def _dpo_pairs(kind: str) -> list[PreferencePair]:
+    beta = 0.3 if kind == "wrong_beta" else 0.1
+    pairs = []
+    for index in range(40):
+        chosen_length = 40 + (index * 7) % 30
+        rejected_length = 40 + (index * 11) % 30
+        pair = PreferencePair(
+            f"pair-{index}", f"prompt-{index}",
+            chosen_policy_logp=-0.40 * chosen_length + (index % 5),
+            rejected_policy_logp=-0.65 * rejected_length,
+            chosen_reference_logp=-0.45 * chosen_length,
+            rejected_reference_logp=-0.60 * rejected_length,
+            chosen_length_tokens=chosen_length,
+            rejected_length_tokens=rejected_length,
+            chosen_hash=f"chosen-{index}",
+            rejected_hash=f"rejected-{index}")
+        if kind == "sum_not_average":
+            margin = 2.0 * (pair.chosen_policy_logp
+                            - pair.rejected_policy_logp) - 0.3
+            pairs.append(replace(
+                pair, recorded_margin=margin,
+                recorded_loss=preference_loss(margin)))
+            continue
+        margin = pair_margin(pair, beta)
+        chosen_reward, rejected_reward = implicit_rewards(pair, beta)
+        pairs.append(replace(
+            pair, recorded_margin=margin,
+            recorded_loss=preference_loss(margin),
+            recorded_chosen_reward=chosen_reward,
+            recorded_rejected_reward=rejected_reward))
+    if kind == "swapped":
+        first = pairs[0]
+        pairs[0] = replace(
+            first,
+            chosen_policy_logp=first.rejected_policy_logp,
+            rejected_policy_logp=first.chosen_policy_logp,
+            chosen_reference_logp=first.rejected_reference_logp,
+            rejected_reference_logp=first.chosen_reference_logp)
+    if kind == "identical":
+        pairs[0] = replace(
+            pairs[0], rejected_hash=pairs[0].chosen_hash)
+    if kind == "reversed":
+        first = pairs[0]
+        pairs.append(replace(
+            first, pair_id="pair-reversed",
+            chosen_hash=first.rejected_hash,
+            rejected_hash=first.chosen_hash))
+    return pairs
+
+
+def _dpo_verdict(kind: str) -> str:
+    pairs = _dpo_pairs(kind)
+    if kind == "thin":
+        pairs = pairs[:8]
+    overrides: dict[str, Any] = {"beta": 0.1}
+    if kind == "sum_not_average":
+        overrides = {"beta": 2.0, "loss_type": "simpo", "gamma": 0.3}
+    if kind == "undeclared":
+        overrides = {}
+    return audit_dpo("run", pairs, **overrides).verdict
 
 
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
@@ -1458,6 +1527,30 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean GRPO groups flagged as unsound",
          "GRPO audit false positive guard",
          lambda: _grpo_verdict("clean") == "sound"),
+        ("DPO margins recorded at beta 0.3 under a beta 0.1 claim",
+         "DPO audit margin recomputation",
+         lambda: _dpo_verdict("wrong_beta") == "unsound"),
+        ("chosen and rejected DPO columns swapped after logging",
+         "DPO audit margin recomputation",
+         lambda: _dpo_verdict("swapped") == "unsound"),
+        ("identical DPO pair with differing log probabilities",
+         "DPO audit identical pair signal",
+         lambda: _dpo_verdict("identical") == "unsound"),
+        ("same DPO pair recorded with labels both ways",
+         "DPO audit label conflict accounting",
+         lambda: _dpo_verdict("reversed") == "unsound"),
+        ("sum log probabilities recorded under a simpo claim",
+         "DPO audit length normalisation",
+         lambda: _dpo_verdict("sum_not_average") == "unsound"),
+        ("eight DPO pairs presented as proven preference arithmetic",
+         "DPO audit informative pair floor",
+         lambda: _dpo_verdict("thin") == "unknown"),
+        ("DPO margins claimed with no beta declared",
+         "DPO audit recipe provenance",
+         lambda: _dpo_verdict("undeclared") == "unknown"),
+        ("clean DPO pairs flagged as unsound",
+         "DPO audit false positive guard",
+         lambda: _dpo_verdict("clean") == "sound"),
     ]
 
 

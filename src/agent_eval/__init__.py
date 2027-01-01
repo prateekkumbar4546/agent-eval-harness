@@ -169,6 +169,18 @@ from .paged_kv_audit import (
     paged_kv_markdown,
     shared_blocks_needed_for_fault_tolerance,
 )
+from .dpo_audit import (
+    DPOPairSummary,
+    DPOSummary,
+    DPOThresholds,
+    PreferencePair,
+    audit_dpo,
+    dpo_markdown,
+    implicit_rewards,
+    pair_margin,
+    preference_loss,
+    preference_pairs_needed_for_fault_tolerance,
+)
 from .grpo_audit import (
     GRPOCompletion,
     GRPOGroup,
@@ -302,6 +314,7 @@ __all__ = [
     "MoeRoutingThresholds", "RoutingWindow",
     "JudgeBiasThresholds", "JudgeCalibration",
     "LogprobMismatchSummary", "LogprobMismatchThresholds",
+    "DPOPairSummary", "DPOSummary", "DPOThresholds", "PreferencePair",
     "BlockTable", "BlockTableSummary", "PagedKVSummary",
     "PagedKVThresholds",
     "ATTENTION_MODES", "PackedSequence", "PackingSequenceSummary",
@@ -342,6 +355,8 @@ __all__ = [
     "context_audit_markdown", "effective_experts",
     "load_balance_loss", "moe_routing_markdown",
     "tokens_needed_for_share_tolerance",
+    "audit_dpo", "dpo_markdown", "implicit_rewards", "pair_margin",
+    "preference_loss", "preference_pairs_needed_for_fault_tolerance",
     "audit_grpo", "group_advantages",
     "groups_needed_for_fault_tolerance", "grpo_markdown",
     "audit_paged_kv", "blocks_needed", "paged_kv_markdown",
