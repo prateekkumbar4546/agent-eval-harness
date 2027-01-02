@@ -1,5 +1,9 @@
 # agent-eval-harness: evals for agents that fail loudly
 
+[![CI](https://github.com/prateekkumbar4546/agent-eval-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/prateekkumbar4546/agent-eval-harness/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+
 A small eval harness for agents. It runs a JSON task suite against any
 callable agent, grades the answer, the tool calls, the trajectory, and
 the output contract, accounts for cost and latency, and gates
@@ -49,6 +53,50 @@ Requires Python 3.10 or newer. To work from a checkout instead, clone
 the repository and use the `PYTHONPATH=src python3 -m agent_eval`
 form shown below. The installed `agent-eval` command and
 `python3 -m agent_eval` are the same CLI.
+
+## Your own agent
+
+Any callable works. It receives the task prompt, never the expected
+answer, and returns a string, or an `AgentResult` when you have tool
+calls, a trajectory, token counts, cost, or latency to report.
+[`examples/custom_agent.py`](examples/custom_agent.py) is a complete
+runnable example; swap its body for a call to your own system:
+
+```python
+from agent_eval import AgentResult, ToolCall, load_suite, run_suite
+
+def my_agent(task):
+    if "refund" in task.prompt.lower():
+        return AgentResult(
+            output="Refund issued for order 42.",
+            tool_calls=[
+                ToolCall("lookup_order", {"order_id": 42}),
+                ToolCall("check_policy", {"order_id": 42}),
+                ToolCall("issue_refund", {"order_id": 42}),
+            ],
+            trajectory=[{"name": "plan"}, {"name": "lookup_order"},
+                        {"name": "check_policy"}, {"name": "issue_refund"},
+                        {"name": "answer"}],
+            input_tokens=120, output_tokens=40, latency_ms=180.0,
+        )
+    return "I do not know."
+
+report = run_suite(my_agent, load_suite("smoke.json"),
+                   agent_name="custom-example")
+print(report.headline())
+```
+
+Real output from `PYTHONPATH=src python3 examples/custom_agent.py`
+against the bundled smoke suite. The stub only handles the refund
+task, so the other 14 failures are the point: each one names why it
+failed instead of hiding behind a single score.
+
+```text
+custom-example on smoke v1: 1/15 passed (pass rate 6.7%, weighted score 0.147, cost $0.0000, p95 latency 180.0ms)
+  FAIL arith-add: no number found in output
+  FAIL capital-france: expected 'Paris', got 'I do not know.'
+  ...
+```
 
 ## Quick start
 
