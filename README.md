@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 240/240
+seeded faults caught: 250/250
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2941,10 +2941,127 @@ is the one formula named above, so a trainer using a different ramp
 must declare the schedule it actually ran rather than borrow this
 claim.
 
+## Adam and AdamW step audit: the optimiser is a claim about arithmetic
+
+An Adam claim usually rests on a config line: AdamW, betas 0.9 and
+0.95, weight decay 0.1. The arithmetic behind that line fails
+quietly. Weight decay folded into the gradient is Adam with an L2
+penalty, not AdamW, and the decay a parameter actually feels then
+depends on its gradient history instead of its own value. Bias
+correction dropped, or restarted from step one after a resume that
+restored the moments, scales the early updates by the wrong factor
+exactly when the moments are least settled. Epsilon inside the
+square root and epsilon outside it are different optimisers once
+the second moment is small, which is where sparse and late
+training gradients live. Decay applied to biases and norm gains,
+the tensors most recipes exclude, shrinks them toward zero a
+little every step while the config still reads no decay.
+
+`audit_adam` judges the claim from caller supplied probe records.
+Each `AdamParameter` carries a manifest name, element count,
+initial probe values, whether weight decay applies to it, and
+optionally the moments a resumed run restored; each `AdamStep`
+carries the step number, gradient probe values, recorded values
+after the step, and optionally the recorded moments and the
+learning rate the step actually used. The step is recomputed
+parameter by parameter: moments from the recorded gradients, bias
+correction at `initial_step` plus the recorded step number so a
+resume declares the steps already taken, epsilon placed as
+declared (`outside_sqrt` after the root, `inside_sqrt` added to
+the second moment before it), and decay decoupled under `adamw`
+or coupled through the gradient under `adam`, with parameters
+declared outside the decay set feeling neither. Recorded values
+and moments that disagree are faults, priced by mismatched steps,
+mismatched probe elements, and largest error; a recorded second
+moment below zero is a fault at any recipe, because no average of
+squares produces it. Steps must be consecutive, a manifest
+parameter with no steps is a fault, and a claimed step count must
+match the distinct steps recorded. Recipe fields left undeclared
+read `unknown` only where they could change the recomputation:
+at zero weight decay the variant stops mattering, and with no
+decay parameters the decay value does. From zero moments the
+normalised update also carries a bound no gradient history can
+pass, `max_normalized_update(beta1, beta2, step)` by
+Cauchy-Schwarz on the two moment averages, and a recorded step
+past it, net of decoupled decay, was not produced by the declared
+betas at the recorded rate whatever the gradients were.
+`decay_shrinkage` exposes the factor decay alone leaves after a
+run of steps. Thin evidence reads `unknown`: too few parameters,
+too few steps per parameter, an undeclared recipe field that
+matters, or a step with no learning rate recorded or declared. A
+proven fault reads `unsound` at any sample size.
+
+```python
+import math
+
+from agent_eval import AdamParameter, AdamStep, audit_adam
+
+parameters, records = [], []
+for index in range(6):
+    name = f"layer{index}.weight" if index < 4 else (
+        "norm.weight" if index == 4 else "layer0.bias")
+    decay = index < 4
+    initial = tuple(0.1 * (index + 1) + 0.01 * j for j in range(8))
+    parameters.append(AdamParameter(name, 4096, initial, decay=decay))
+    values, moment, moment_sq = list(initial), [0.0] * 8, [0.0] * 8
+    for step in range(1, 41):
+        grads = tuple(0.01 * (j + 1) for j in range(8))
+        updated = []
+        for j in range(8):
+            moment[j] = 0.9 * moment[j] + 0.1 * grads[j]
+            moment_sq[j] = 0.95 * moment_sq[j] + 0.05 * grads[j] ** 2
+            m_hat = moment[j] / (1 - 0.9 ** step)
+            v_hat = moment_sq[j] / (1 - 0.95 ** step)
+            value = values[j]
+            if decay:
+                value -= 3e-3 * 0.1 * value
+            value -= 3e-3 * m_hat / (math.sqrt(v_hat) + 1e-8)
+            updated.append(value)
+        values = updated
+        records.append(AdamStep(step, name, grads, tuple(values),
+                                recorded_learning_rate=3e-3))
+summary = audit_adam("run", parameters, records, variant="adamw",
+                     beta1=0.9, beta2=0.95, epsilon=1e-8,
+                     epsilon_placement="outside_sqrt",
+                     weight_decay=0.1, learning_rate=3e-3,
+                     claimed_step_count=40)
+print(summary.verdict)
+# sound: 6 parameters recompute under adamw betas 0.9 and 0.95
+# across 40 steps, mean absolute update 0.00304501
+```
+
+`examples/adam_audit.py` works a constructed manifest of 6
+parameters over 40 steps at AdamW betas 0.9 and 0.95, weight decay
+0.1 on the four weight matrices and none on the norm gain or the
+bias. The clean records read `sound` at mean absolute update
+0.00295246 and largest normalised update 1.03584; weight decay
+coupled into the gradient under the AdamW claim reads `unsound`
+at 160 mismatched steps with largest error 0.228245, bias
+correction dropped at 240 mismatched steps, decay leaked onto
+the norm gain and bias at 80 mismatched steps, beta2 run at 0.999
+under a 0.95 claim at 234 mismatched steps and 240 mismatched
+moment steps, epsilon inside the root on gradients small enough
+for the placement to matter at 240 mismatched steps, and a resume
+with moments restored but the step count reset at 240 mismatched
+steps, while the same resume with the step count declared reads
+`sound`. One skipped step, three parameters, and an undeclared
+recipe read `unsound`, `unknown`, and `unknown`. The records are
+constructed; nothing ran a trainer, and gradients, recorded
+values, and recorded moments are taken as given. The audit checks
+recorded probe values, not the training run: gradients recorded
+from the wrong parameter, a schedule misreported in every record,
+and a fault touching unrecorded probe elements all pass as long as
+the recorded arithmetic is consistent. Only the two named
+variants and epsilon placements are recomputed, so AMSGrad and
+decay that is not scaled by the learning rate must be declared as
+what they are rather than borrowed under an AdamW claim, and
+epsilon placement is only observable once the second moment is
+comparable to epsilon.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 240 seeded faults
+faults and check they are caught. `benchmark` runs 250 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -3099,18 +3216,27 @@ steps, a manifest tensor left out of the EMA shadow, zero init
 debias applied to a copy init shadow, an EMA horizon claimed at ten
 times the decay horizon, an EMA eval swap that restored the shadow
 into training, three EMA tensors presented as proven shadow
-arithmetic, an EMA shadow claimed with no recipe declared, and
-clean EMA shadow updates flagged as unsound.
+arithmetic, an EMA shadow claimed with no recipe declared,
+clean EMA shadow updates flagged as unsound, weight decay coupled
+into the gradient under an AdamW claim, Adam steps recorded
+without bias correction, epsilon inside the square root under an
+outside claim, weight decay applied to norm and bias parameters
+declared outside the decay set, an Adam second moment run at
+beta2 0.999 under a 0.95 claim, an Adam resume with moments
+restored and the step count reset, an Adam step skipped for one
+parameter, three Adam parameters presented as proven optimiser
+arithmetic, AdamW steps claimed with no recipe declared, and
+clean AdamW steps flagged as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 240/240 caught
+seeded faults: 250/250 caught
 ```
 
-Current result: 240 of 240 caught. `benchmarks/seeded_faults.py` writes
+Current result: 250 of 250 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -3271,7 +3397,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 1284 tests
+Ran 1335 tests
 
 OK
 ```
@@ -3289,7 +3415,7 @@ reduction audit, logprob mismatch audit, sequence packing
 audit, paged KV block table audit, GRPO advantage and objective audit, DPO
 preference pair audit, distillation audit, PPO audit, reward
 model audit, best of n selection audit, checkpoint shard audit, EMA
-shadow audit,
+shadow audit, Adam and AdamW optimiser step audit,
 leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
@@ -3304,7 +3430,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.39.0},
+  version = {0.40.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

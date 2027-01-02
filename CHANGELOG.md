@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.40.0 (2027-01-02)
+
+Adam and AdamW optimiser step audit. An Adam claim usually rests
+on a config line, AdamW with betas and a weight decay, but the
+arithmetic behind that line fails quietly. Weight decay folded
+into the gradient is Adam with an L2 penalty rather than AdamW,
+bias correction dropped or restarted after a resume that restored
+the moments scales the early updates by the wrong factor, epsilon
+inside the square root is a different optimiser from epsilon
+outside it once the second moment is small, and decay applied to
+biases and norm gains shrinks the tensors most recipes exclude
+while the config still reads no decay.
+
+- `AdamParameter` carries a manifest name, element count, initial
+  probe values, whether weight decay applies, and optionally the
+  moments a resumed run restored; `AdamStep` carries the step
+  number, gradient probe values, recorded values after the step,
+  and optionally recorded moments and the learning rate the step
+  used. `audit_adam` recomputes each step under the declared
+  variant, `adam` with decay coupled through the gradient or
+  `adamw` with decay decoupled and scaled by the learning rate,
+  the declared betas with bias correction at `initial_step` plus
+  the recorded step number, and epsilon placed `outside_sqrt` or
+  `inside_sqrt`. Recorded values or moments that disagree, a
+  recorded second moment below zero, a step gap or repeat, a
+  manifest parameter with no steps, a recorded learning rate
+  against a declared fixed rate, and a claimed step count or mean
+  update bound that does not recompute are faults. From zero
+  moments the normalised update is also checked against the bound
+  the declared betas allow at each step, net of decoupled decay.
+  Undeclared recipe fields read `unknown` only where they could
+  change the recomputation, so zero weight decay makes the
+  variant immaterial and an empty decay set makes the decay value
+  immaterial; too few parameters or steps per parameter and a
+  step with no learning rate recorded or declared also read
+  `unknown`. A proven fault reads `unsound` at any sample size.
+- Helpers: `bias_correction`, `max_normalized_update` for the
+  largest normalised update the declared betas can produce from
+  zero moments, `decay_shrinkage` for the factor decoupled decay
+  alone leaves, `expected_adam_step`, and
+  `steps_needed_for_floor`, plus the variant and epsilon
+  placement tables.
+- `examples/adam_audit.py` works a constructed manifest of 6
+  parameters over 40 steps at AdamW betas 0.9 and 0.95, weight
+  decay 0.1 on the four weight matrices only. Clean records read
+  `sound` at mean absolute update 0.00295246 and largest
+  normalised update 1.03584; decay coupled into the gradient
+  under the AdamW claim reads `unsound` at 160 mismatched steps
+  with largest error 0.228245, bias correction dropped at 240
+  mismatched steps, decay on the norm gain and bias at 80, beta2
+  run at 0.999 under a 0.95 claim at 234 mismatched steps and 240
+  mismatched moment steps, epsilon inside the root where the
+  second moment is comparable to epsilon at 240, and a resume
+  with moments restored but the step count reset at 240, while
+  the same resume with the step count declared reads `sound`.
+  Three parameters and an undeclared recipe each read `unknown`.
+- Seeded-fault benchmark grows to 250 faults: Adam coupled decay
+  under an AdamW claim, missing bias correction, epsilon inside
+  the root, decay on no-decay parameters, wrong beta2, resume
+  step reset, and skipped step faults, thin manifest and
+  undeclared recipe guards, plus a clean false positive guard.
+  250 of 250 caught. A seeded sweep in the tests runs 12 Adam
+  fault families across 10 seeds each, 120 of 120 detected, with
+  10 clean record sets and 0 false positives.
+- Records are constructed; nothing ran a trainer, and gradients,
+  recorded values, and recorded moments are taken as given. The
+  audit checks recorded probe values, not the training run:
+  gradients recorded from the wrong parameter, a schedule
+  misreported in every record, and faults touching unrecorded
+  probe elements pass as long as the recorded arithmetic is
+  consistent. Only the two named variants and epsilon placements
+  are recomputed, epsilon placement is only observable once the
+  second moment is comparable to epsilon, and tolerance must sit
+  below the size of one update to see a wrong update at all.
+
 ## 0.39.0 (2027-01-01)
 
 EMA shadow audit. An exponential moving average claim usually rests

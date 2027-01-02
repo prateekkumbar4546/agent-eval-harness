@@ -1,6 +1,6 @@
 {
-  "total": 240,
-  "caught": 240,
+  "total": 250,
+  "caught": 250,
   "missed": [],
   "results": [
     {
@@ -1440,6 +1440,66 @@
     {
       "fault": "checkpoint shards claimed with no world size declared",
       "mechanism": "checkpoint shard audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean AdamW steps flagged as unsound",
+      "mechanism": "Adam audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "weight decay coupled into the gradient under an AdamW claim",
+      "mechanism": "Adam audit decoupled decay recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "Adam steps recorded without bias correction",
+      "mechanism": "Adam audit bias correction recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "epsilon inside the square root under an outside claim",
+      "mechanism": "Adam audit epsilon placement recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "weight decay applied to norm and bias parameters declared outside the decay set",
+      "mechanism": "Adam audit decay set accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "Adam second moment run at beta2 0.999 under a 0.95 claim",
+      "mechanism": "Adam audit moment recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "Adam resume with moments restored and the step count reset",
+      "mechanism": "Adam audit resume step accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "Adam step skipped for one parameter",
+      "mechanism": "Adam audit step cadence accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three Adam parameters presented as proven optimiser arithmetic",
+      "mechanism": "Adam audit parameter floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "AdamW steps claimed with no recipe declared",
+      "mechanism": "Adam audit recipe provenance",
       "caught": true,
       "error": null
     }

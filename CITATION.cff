@@ -6,11 +6,11 @@ authors:
   - family-names: Kumbar
     given-names: Prateek Kumar
     orcid: "https://orcid.org/0009-0004-3194-6672"
-abstract: "Eval harness for agents: JSON task suites, deterministic graders for answers, tool calls, trajectories and output contracts, cost and latency accounting, regression gates against a baseline, statistical comparison with Wilson intervals and a paired bootstrap, repeated-run flakiness summaries, pass@k and pass^k sampling, failure taxonomy across saved runs, per-tag slice comparison with Holm correction, run-over-run trend detection, judge calibration against gold labels, repeatability analysis across repeated runs, quality cost latency Pareto frontier analysis, sequential probability ratio test for early stopping, training run contracts for checkpoint selection, prefix cache audit, effective context audit, batch invariance audit, pairwise judge bias audit, contamination audit on verbatim against perturbed items, quantization audit pricing quality against speedup and size, speculative decoding audit for lossless and faster claims, gradient norm spike audit for training stability claims, checkpoint resume equivalence audit, data parallel gradient all-reduce equivalence and tensor sharding audit, mixture of experts routing audit, suite hygiene audit, paged KV block table audit, GRPO advantage and objective audit, DPO preference pair audit, knowledge distillation audit, PPO audit, reward model audit, best of n selection audit, checkpoint shard slice audit, EMA shadow weight audit, seeded-fault benchmark, and markdown leaderboards. Standard library only."
-version: 0.39.0
+abstract: "Eval harness for agents: JSON task suites, deterministic graders for answers, tool calls, trajectories and output contracts, cost and latency accounting, regression gates against a baseline, statistical comparison with Wilson intervals and a paired bootstrap, repeated-run flakiness summaries, pass@k and pass^k sampling, failure taxonomy across saved runs, per-tag slice comparison with Holm correction, run-over-run trend detection, judge calibration against gold labels, repeatability analysis across repeated runs, quality cost latency Pareto frontier analysis, sequential probability ratio test for early stopping, training run contracts for checkpoint selection, prefix cache audit, effective context audit, batch invariance audit, pairwise judge bias audit, contamination audit on verbatim against perturbed items, quantization audit pricing quality against speedup and size, speculative decoding audit for lossless and faster claims, gradient norm spike audit for training stability claims, checkpoint resume equivalence audit, data parallel gradient all-reduce equivalence and tensor sharding audit, mixture of experts routing audit, suite hygiene audit, paged KV block table audit, GRPO advantage and objective audit, DPO preference pair audit, knowledge distillation audit, PPO audit, reward model audit, best of n selection audit, checkpoint shard slice audit, EMA shadow weight audit, Adam and AdamW optimiser step audit, seeded-fault benchmark, and markdown leaderboards. Standard library only."
+version: 0.40.0
 repository-code: "https://github.com/prateekkumbar4546/agent-eval-harness"
 url: "https://github.com/prateekkumbar4546/agent-eval-harness"
-date-released: 2027-01-01
+date-released: 2027-01-02
 license: MIT
 keywords:
   - agents
@@ -75,3 +75,8 @@ keywords:
   - exponential-moving-average
   - shadow-weights
   - decay-schedule
+  - adam
+  - adamw
+  - optimizer-audit
+  - bias-correction
+  - weight-decay

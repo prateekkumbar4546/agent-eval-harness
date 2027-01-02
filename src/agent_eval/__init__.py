@@ -7,6 +7,22 @@ only.
 """
 
 from .accounting import PriceTable, percentile, summarise
+from .adam_audit import (
+    ADAM_VARIANTS,
+    EPSILON_PLACEMENTS,
+    AdamParameter,
+    AdamStep,
+    AdamSummary,
+    AdamTensorSummary,
+    AdamThresholds,
+    audit_adam,
+    adam_markdown,
+    bias_correction,
+    decay_shrinkage,
+    expected_adam_step,
+    max_normalized_update,
+    steps_needed_for_floor,
+)
 from .allreduce_audit import (
     AllReduceCheck,
     AllReduceSummary,
@@ -394,7 +410,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.39.0"
+__version__ = "0.40.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -446,6 +462,12 @@ __all__ = [
     "DECAY_SCHEDULES", "INIT_KINDS", "SWAP_SOURCES",
     "EmaSummary", "EmaSwap", "EmaTensor", "EmaTensorSummary",
     "EmaThresholds", "EmaUpdate",
+    "ADAM_VARIANTS", "EPSILON_PLACEMENTS",
+    "AdamParameter", "AdamStep", "AdamSummary",
+    "AdamTensorSummary", "AdamThresholds",
+    "audit_adam", "adam_markdown", "bias_correction",
+    "decay_shrinkage", "expected_adam_step",
+    "max_normalized_update", "steps_needed_for_floor",
     "audit_ema", "debias_factor", "effective_decay",
     "effective_horizon", "ema_markdown", "ema_weights",
     "expected_shadow", "updates_needed_for_floor",

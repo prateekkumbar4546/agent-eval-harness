@@ -14,6 +14,7 @@ from collections import Counter
 from dataclasses import replace
 from typing import Any, Callable
 
+from .adam_audit import AdamParameter, AdamStep, audit_adam
 from .allreduce_audit import RankGradient, audit_allreduce
 from .batch_invariance import BatchProbe, audit_batch_claim
 from .best_of_n_audit import (
@@ -1195,6 +1196,125 @@ def _ema_verdict(kind: str) -> str:
     return audit_ema("run", tensors, updates, **overrides).verdict
 
 
+def _adam_records(variant="adamw", beta2=0.95, epsilon=1e-8,
+                  placement="outside_sqrt", bias_correction=True,
+                  decay_all=False, exponent_offset=0,
+                  restored_moments=False, gradient_scale=1.0,
+                  steps=40):
+    names = [f"layer{index}.weight" for index in range(4)] + [
+        "norm.weight", "layer0.bias"]
+    decay_flags = [True, True, True, True, False, False]
+    parameters = []
+    records = []
+    for index, name in enumerate(names):
+        decay = decay_flags[index] or decay_all
+        initial = tuple(0.1 * (index + 1) + 0.01 * j
+                        for j in range(8))
+
+        def grad(step, position):
+            sign = -1.0 if (index + position) % 3 == 0 else 1.0
+            base = (0.008 + 0.004 * position) * (1.0 + 0.2 * index)
+            return sign * base * gradient_scale * (
+                1.0 + 0.3 * math.sin(step / 4.0 + position))
+
+        if restored_moments:
+            moment = tuple(0.5 * grad(1, j) for j in range(8))
+            moment_sq = tuple(grad(1, j) ** 2 for j in range(8))
+        else:
+            moment = (0.0,) * 8
+            moment_sq = (0.0,) * 8
+        parameters.append(AdamParameter(
+            name, 4096, initial, decay=decay_flags[index],
+            initial_exp_avg=moment if restored_moments else None,
+            initial_exp_avg_sq=moment_sq
+            if restored_moments else None))
+        values = list(initial)
+        moment = list(moment)
+        moment_sq = list(moment_sq)
+        for step in range(1, steps + 1):
+            grads = tuple(grad(step, j) for j in range(8))
+            exponent = exponent_offset + step
+            updated = []
+            for position in range(8):
+                effective = grads[position]
+                if variant == "adam" and decay:
+                    effective += 0.1 * values[position]
+                moment[position] = (
+                    0.9 * moment[position]
+                    + 0.1 * effective)
+                moment_sq[position] = (
+                    beta2 * moment_sq[position]
+                    + (1.0 - beta2) * effective * effective)
+                if bias_correction:
+                    m_hat = moment[position] / (
+                        1.0 - 0.9 ** exponent)
+                    v_hat = moment_sq[position] / (
+                        1.0 - beta2 ** exponent)
+                else:
+                    m_hat = moment[position]
+                    v_hat = moment_sq[position]
+                if placement == "outside_sqrt":
+                    denominator = math.sqrt(v_hat) + epsilon
+                else:
+                    denominator = math.sqrt(v_hat + epsilon)
+                value = values[position]
+                if variant == "adamw" and decay:
+                    value -= 3e-3 * 0.1 * value
+                value -= 3e-3 * m_hat / denominator
+                updated.append(value)
+            values = updated
+            records.append(AdamStep(
+                step, name, grads, tuple(values),
+                recorded_exp_avg=tuple(moment),
+                recorded_exp_avg_sq=tuple(moment_sq),
+                recorded_learning_rate=3e-3))
+    return parameters, records
+
+
+def _adam_verdict(kind: str) -> str:
+    parameters, records = _adam_records()
+    overrides: dict[str, Any] = {
+        "variant": "adamw",
+        "beta1": 0.9,
+        "beta2": 0.95,
+        "epsilon": 1e-8,
+        "epsilon_placement": "outside_sqrt",
+        "weight_decay": 0.1,
+        "learning_rate": 3e-3,
+        "claimed_step_count": 40,
+    }
+    if kind == "coupled_decay":
+        _, records = _adam_records(variant="adam")
+    elif kind == "no_bias_correction":
+        _, records = _adam_records(bias_correction=False)
+    elif kind == "epsilon_inside":
+        parameters, records = _adam_records(
+            epsilon=1e-6, placement="inside_sqrt",
+            gradient_scale=0.02)
+        overrides["epsilon"] = 1e-6
+    elif kind == "decay_on_no_decay":
+        _, records = _adam_records(decay_all=True)
+    elif kind == "wrong_beta2":
+        _, records = _adam_records(beta2=0.999)
+    elif kind == "resume_reset":
+        parameters, _ = _adam_records(
+            exponent_offset=100, restored_moments=True)
+        _, records = _adam_records(restored_moments=True)
+        overrides["initial_step"] = 100
+    elif kind == "skipped":
+        records = [r for r in records
+                   if not (r.tensor == "layer0.weight"
+                           and r.step == 20)]
+    elif kind == "thin":
+        names = {t.name for t in parameters[:3]}
+        parameters = parameters[:3]
+        records = [r for r in records if r.tensor in names]
+    elif kind == "undeclared":
+        overrides = {}
+    return audit_adam("run", parameters, records,
+                      **overrides).verdict
+
+
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
     """(name, mechanism that should catch it, probe returning caught)."""
     refund_seq = [
@@ -2304,6 +2424,41 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
          "checkpoint shard audit recipe provenance",
          lambda: _checkpoint_shard_verdict("undeclared")
          == "unknown"),
+        ("clean AdamW steps flagged as unsound",
+         "Adam audit false positive guard",
+         lambda: _adam_verdict("clean") == "sound"),
+        ("weight decay coupled into the gradient under an AdamW "
+         "claim",
+         "Adam audit decoupled decay recomputation",
+         lambda: _adam_verdict("coupled_decay") == "unsound"),
+        ("Adam steps recorded without bias correction",
+         "Adam audit bias correction recomputation",
+         lambda: _adam_verdict("no_bias_correction") == "unsound"),
+        ("epsilon inside the square root under an outside claim",
+         "Adam audit epsilon placement recomputation",
+         lambda: _adam_verdict("epsilon_inside") == "unsound"),
+        ("weight decay applied to norm and bias parameters "
+         "declared outside the decay set",
+         "Adam audit decay set accounting",
+         lambda: _adam_verdict("decay_on_no_decay") == "unsound"),
+        ("Adam second moment run at beta2 0.999 under a 0.95 "
+         "claim",
+         "Adam audit moment recomputation",
+         lambda: _adam_verdict("wrong_beta2") == "unsound"),
+        ("Adam resume with moments restored and the step count "
+         "reset",
+         "Adam audit resume step accounting",
+         lambda: _adam_verdict("resume_reset") == "unsound"),
+        ("Adam step skipped for one parameter",
+         "Adam audit step cadence accounting",
+         lambda: _adam_verdict("skipped") == "unsound"),
+        ("three Adam parameters presented as proven optimiser "
+         "arithmetic",
+         "Adam audit parameter floor",
+         lambda: _adam_verdict("thin") == "unknown"),
+        ("AdamW steps claimed with no recipe declared",
+         "Adam audit recipe provenance",
+         lambda: _adam_verdict("undeclared") == "unknown"),
     ]
 
 
