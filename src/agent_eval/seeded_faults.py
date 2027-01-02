@@ -61,6 +61,13 @@ from .grpo_audit import (
     grpo_kl_estimate,
     group_advantages,
 )
+from .ema_audit import (
+    EmaSwap,
+    EmaTensor,
+    EmaUpdate,
+    audit_ema,
+    effective_decay,
+)
 from .judge_bias import PairwiseJudgement, audit_judge_bias
 from .loss_reduction_audit import (
     LossBatch,
@@ -1120,6 +1127,74 @@ def _checkpoint_shard_verdict(kind: str) -> str:
         "run", tensors, shards, **overrides).verdict
 
 
+def _ema_records(decay=0.99, schedule="warmup", steps=40):
+    tensors = []
+    updates = []
+    for index in range(6):
+        name = f"layer{index}.weight"
+        initial = tuple(0.1 * (index + 1) + 0.01 * j
+                        for j in range(8))
+        tensors.append(EmaTensor(name, 4096,
+                                 initial_values=initial))
+        shadow = list(initial)
+        for step in range(1, steps + 1):
+            online = tuple(
+                value + 0.02 * math.sin(step / 5.0 + j)
+                + 0.001 * step
+                for j, value in enumerate(initial))
+            applied = effective_decay(decay, schedule, step)
+            shadow = [applied * old + (1.0 - applied) * new
+                      for old, new in zip(shadow, online)]
+            updates.append(EmaUpdate(
+                step, name, online, tuple(shadow),
+                recorded_decay=applied))
+    return tensors, updates
+
+
+def _ema_verdict(kind: str) -> str:
+    tensors, updates = _ema_records()
+    overrides: dict[str, Any] = {
+        "decay": 0.99,
+        "schedule": "warmup",
+        "init_kind": "copy",
+        "claimed_update_count": 40,
+        "claimed_horizon": 100.0,
+    }
+    if kind == "wrong_decay":
+        _, updates = _ema_records(decay=0.9, schedule="constant")
+    elif kind == "skipped":
+        updates = [u for u in updates
+                   if not (u.tensor == "layer0.weight"
+                           and u.step == 20)]
+    elif kind == "micro_step":
+        overrides["update_every"] = 2
+    elif kind == "missing_tensor":
+        updates = [u for u in updates
+                   if u.tensor != "layer5.weight"]
+    elif kind == "debias_copy":
+        updates = [replace(
+            u, recorded_debiased=tuple(
+                v / (1.0 - 0.99 ** u.step)
+                for v in u.recorded_shadow)) for u in updates]
+    elif kind == "horizon_claim":
+        overrides["claimed_horizon"] = 1000.0
+    elif kind == "swap_restore":
+        last = next(u for u in updates
+                    if u.tensor == "layer0.weight"
+                    and u.step == 40)
+        overrides["swaps"] = [EmaSwap(
+            40, "layer0.weight", last.online_values,
+            last.recorded_shadow, last.recorded_shadow,
+            last.recorded_shadow)]
+    elif kind == "thin":
+        names = {t.name for t in tensors[:3]}
+        tensors = tensors[:3]
+        updates = [u for u in updates if u.tensor in names]
+    elif kind == "undeclared":
+        overrides = {}
+    return audit_ema("run", tensors, updates, **overrides).verdict
+
+
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
     """(name, mechanism that should catch it, probe returning caught)."""
     refund_seq = [
@@ -2165,6 +2240,37 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("clean best of n candidate sets flagged as unsound",
          "best of n audit false positive guard",
          lambda: _best_of_n_verdict("clean") == "sound"),
+        ("clean EMA shadow updates flagged as unsound",
+         "EMA audit false positive guard",
+         lambda: _ema_verdict("clean") == "sound"),
+        ("EMA shadow run at a constant 0.9 decay under a 0.99 "
+         "warmup claim",
+         "EMA audit shadow recomputation",
+         lambda: _ema_verdict("wrong_decay") == "unsound"),
+        ("EMA update skipped for one tensor",
+         "EMA audit cadence accounting",
+         lambda: _ema_verdict("skipped") == "unsound"),
+        ("EMA shadow moved on gradient accumulation micro steps",
+         "EMA audit cadence accounting",
+         lambda: _ema_verdict("micro_step") == "unsound"),
+        ("manifest tensor left out of the EMA shadow",
+         "EMA audit manifest coverage",
+         lambda: _ema_verdict("missing_tensor") == "unsound"),
+        ("zero init debias applied to a copy init EMA shadow",
+         "EMA audit debias recomputation",
+         lambda: _ema_verdict("debias_copy") == "unsound"),
+        ("EMA horizon claimed at ten times the decay horizon",
+         "EMA audit horizon recomputation",
+         lambda: _ema_verdict("horizon_claim") == "unsound"),
+        ("EMA eval swap restored the shadow into training",
+         "EMA audit swap restore check",
+         lambda: _ema_verdict("swap_restore") == "unsound"),
+        ("three EMA tensors presented as proven shadow arithmetic",
+         "EMA audit tensor floor",
+         lambda: _ema_verdict("thin") == "unknown"),
+        ("EMA shadow claimed with no recipe declared",
+         "EMA audit recipe provenance",
+         lambda: _ema_verdict("undeclared") == "unknown"),
         ("clean checkpoint shards flagged as unsound",
          "checkpoint shard audit false positive guard",
          lambda: _checkpoint_shard_verdict("clean") == "sound"),

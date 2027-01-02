@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.39.0 (2027-01-01)
+
+EMA shadow audit. An exponential moving average claim usually rests
+on a config line, decay and a swap for evaluation, but the
+arithmetic behind that line fails quietly. A decay applied per
+micro step under gradient accumulation averages over a far shorter
+horizon than the config says, a shadow updated before the optimiser
+step lags its own log, a constant decay where the recipe declared
+warmup changes the horizon early in training, a zero init shadow
+evaluated without debiasing is shrunk toward zero while the same
+debias on a copy init shadow inflates it, an eval swap that
+restores the shadow into training corrupts the run, and a tensor
+left out of the shadow set is evaluated at online values under an
+EMA headline.
+
+- `EmaTensor` carries a manifest name, element count, and
+  optionally initial probe values; `EmaUpdate` carries the
+  optimiser step, tensor, online probe values, recorded shadow,
+  and optionally recorded decay and debiased shadow; `EmaSwap`
+  carries what evaluation ran on and what training resumed from.
+  `audit_ema` recomputes the shadow update by update per tensor
+  under the declared schedule, `constant` or `warmup` at
+  `min(decay, (1 + n) / (10 + n))`, from a `copy` or `zero` init.
+  Recorded decays and shadows that disagree, a step gap wider or
+  narrower than the declared `update_every` cadence, a repeated
+  step, a manifest tensor with no updates, a claimed update count
+  or horizon that does not recompute, initialisation weight or
+  final shadow to online gap past a claimed bound, a recorded
+  shadow outside the range spanned by the initialisation and
+  online values, debiased values that do not match the init kind
+  factor, and a swap that evaluated on the wrong source or
+  restored anything but the online values are faults. Too few
+  tensors, too few updates per tensor, an undeclared decay,
+  schedule, or init kind, and missing initial values for a copy
+  init read `unknown`; a proven fault reads `unsound` at any
+  sample size.
+- Helpers: `effective_decay`, `effective_horizon`, `ema_weights`
+  for the weight each update and the initialisation carry in the
+  final shadow, `debias_factor`, `expected_shadow`, and
+  `updates_needed_for_floor`, plus the schedule, init kind, and
+  swap source tables.
+- `examples/ema_audit.py` works a constructed manifest of 6 tensors
+  over 40 steps at decay 0.99 warmup from a copy init. Clean
+  records read `sound` at horizon 100 updates, initialisation
+  weight 3.99132e-09, and mean final gap 0.00817166; a shadow run
+  at a constant 0.9 decay reads `unsound` at 240 mismatched updates
+  with largest error 0.0178893, one skipped update at 20
+  mismatched updates, micro step updates under an every-two
+  cadence, zero init debias on the copy init shadow, a horizon
+  claimed at 1000 updates, evaluation on online values under an
+  EMA claim, and a restore that left the shadow in place. Three
+  tensors and an undeclared recipe each read `unknown`.
+- Seeded-fault benchmark grows to 240 faults: EMA wrong decay,
+  skipped update, micro step cadence, missing tensor, debias on
+  copy init, horizon claim, and swap restore faults, thin manifest
+  and undeclared recipe guards, plus a clean false positive guard.
+  240 of 240 caught. A seeded sweep in the tests runs 12 EMA fault
+  families across 10 seeds each, 120 of 120 detected, with 10 clean
+  record sets and 0 false positives.
+- Records are constructed; nothing ran a trainer, and online
+  values, recorded shadows, and swap records are taken as given.
+  The audit checks recorded probe values, not the training run:
+  online values recorded from the wrong tensor, a shadow updated
+  on tensors outside the manifest, and faults touching unrecorded
+  probe elements pass as long as the recorded arithmetic is
+  consistent. The warmup schedule is the one named formula, so a
+  different ramp must be declared as run rather than borrowed.
+
 ## 0.38.0 (2027-01-01)
 
 Checkpoint shard audit. A ZeRO or FSDP style sharded checkpoint is

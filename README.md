@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 230/230
+seeded faults caught: 240/240
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -2840,10 +2840,111 @@ supplied for that tensor, checksums are not recomputed, and a
 tensor missing from both the manifest and the shards cannot be
 ruled out.
 
+## EMA shadow audit: the decay is a claim about arithmetic
+
+An exponential moving average claim usually rests on a config line:
+decay 0.999, shadow weights swapped in for evaluation. The
+arithmetic behind that line fails quietly. A decay applied per
+micro step under gradient accumulation averages over a far shorter
+horizon than the config says. A shadow updated before the optimiser
+step averages the previous weights and lags its own log. A warmup
+decay schedule left on, or a constant decay where the recipe
+declared warmup, changes the effective horizon early in training
+when the shadow is most sensitive. A shadow initialised at zero and
+evaluated without debiasing is shrunk toward zero by the weight
+still on the initialisation, and the same debias applied to a
+shadow initialised as a copy of the weights inflates it instead. An
+eval swap that restores the shadow into the training weights, or
+never swaps while reporting EMA numbers, corrupts either the run or
+the report. A tensor left out of the shadow set is evaluated at its
+online values under an EMA headline.
+
+`audit_ema` judges the claim from caller supplied probe records.
+Each `EmaTensor` carries a manifest name, element count, and
+optionally initial probe values; each `EmaUpdate` carries the
+optimiser step, tensor, online probe values after that step, the
+recorded shadow, and optionally the recorded decay and debiased
+shadow; each `EmaSwap` carries the values evaluation ran on and
+what training resumed from. The shadow is recomputed update by
+update per tensor, `shadow = d * shadow + (1 - d) * online`, with
+the decay at each update recomputed from the declared schedule:
+`constant`, or `warmup` at `min(decay, (1 + n) / (10 + n))` on the
+n-th applied update. Recorded decays and shadows that disagree are
+faults, priced by mismatched updates, mismatched elements, and
+largest error. Cadence is checked against the declared
+`update_every`: a wider step gap is a skipped update, a narrower
+gap is an update on a step the recipe did not declare, a repeated
+step is a double update, and a manifest tensor with no updates is
+a fault. Debiasing recomputes from the applied decays: a zero init
+shadow divides by `1 - prod(d)`, a copy init shadow needs no
+correction and dividing it by that factor is a fault. Horizon
+`1 / (1 - decay)`, weight still on the initialisation, and the
+final shadow to online gap are recomputed and gated when claimed
+or bounded, and `ema_weights` exposes the weight each update and
+the initialisation carry in the final shadow. A recorded shadow
+outside the per element range spanned by the initialisation and
+the online values seen so far is a fault at any decay, because a
+convex average cannot leave that range. Swap records must show
+evaluation on the claimed source and training restored to the
+online values. Thin evidence reads `unknown`: too few tensors, too
+few updates per tensor, an undeclared decay, schedule, or init
+kind, or missing initial values for a copy init. A proven fault
+reads `unsound` at any sample size.
+
+```python
+import math
+
+from agent_eval import EmaTensor, EmaUpdate, audit_ema, effective_decay
+
+tensors, updates = [], []
+for index in range(6):
+    name = f"layer{index}.weight"
+    initial = tuple(0.1 * (index + 1) + 0.01 * j for j in range(8))
+    tensors.append(EmaTensor(name, 4096, initial_values=initial))
+    shadow = list(initial)
+    for step in range(1, 41):
+        online = tuple(value + 0.02 * math.sin(step / 5.0 + j)
+                       + 0.001 * step
+                       for j, value in enumerate(initial))
+        applied = effective_decay(0.99, "warmup", step)
+        shadow = [applied * old + (1.0 - applied) * new
+                  for old, new in zip(shadow, online)]
+        updates.append(EmaUpdate(step, name, online, tuple(shadow),
+                                 recorded_decay=applied))
+summary = audit_ema("run", tensors, updates, decay=0.99,
+                    schedule="warmup", init_kind="copy",
+                    claimed_update_count=40, claimed_horizon=100.0)
+print(summary.verdict)
+# sound: 6 tensors recompute under decay 0.99 warmup from a copy
+# init across 40 update steps, horizon 100 updates
+```
+
+`examples/ema_audit.py` works a constructed manifest of 6 tensors
+over 40 steps at decay 0.99 warmup from a copy init. The clean
+records read `sound` at horizon 100 updates, weight on the
+initialisation 3.99132e-09, and mean final shadow to online gap
+0.00817166; a shadow actually run at a constant 0.9 decay reads
+`unsound` at 240 mismatched updates with largest error 0.0178893,
+one skipped update at 20 mismatched updates, updates on micro steps
+under a declared every-two cadence, zero init debias applied to the
+copy init shadow, a horizon claimed at 1000 updates, evaluation run
+on online values under an EMA claim, and a restore that left the
+shadow in place for training. Three tensors and an undeclared
+recipe each read `unknown`. The records are constructed; nothing
+ran a trainer, and online values, recorded shadows, and swap
+records are taken as given. The audit checks recorded probe values,
+not the training run: online values recorded from the wrong
+tensor, a shadow updated on tensors outside the manifest, and a
+fault touching probe elements the caller did not record all pass as
+long as the recorded arithmetic is consistent. The warmup schedule
+is the one formula named above, so a trainer using a different ramp
+must declare the schedule it actually ran rather than borrow this
+claim.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 230 seeded faults
+faults and check they are caught. `benchmark` runs 240 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -2991,18 +3092,25 @@ recorded under a first shown claim, one completion rescored under
 the same id, the same reward pair labelled both ways, reward
 scores tracking length under a correlation bound, eight reward
 pairs presented as proven preference arithmetic, reward losses
-claimed with no temperature declared, and clean reward pairs
-flagged as unsound.
+claimed with no temperature declared, clean reward pairs flagged as unsound, an EMA shadow run at a
+constant 0.9 decay under a 0.99 warmup claim, an EMA update skipped
+for one tensor, an EMA shadow moved on gradient accumulation micro
+steps, a manifest tensor left out of the EMA shadow, zero init
+debias applied to a copy init shadow, an EMA horizon claimed at ten
+times the decay horizon, an EMA eval swap that restored the shadow
+into training, three EMA tensors presented as proven shadow
+arithmetic, an EMA shadow claimed with no recipe declared, and
+clean EMA shadow updates flagged as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 230/230 caught
+seeded faults: 240/240 caught
 ```
 
-Current result: 230 of 230 caught. `benchmarks/seeded_faults.py` writes
+Current result: 240 of 240 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -3163,7 +3271,7 @@ in a grader, and the benchmark names it.
 
 ```console
 $ PYTHONPATH=src python3 -m unittest discover -s tests
-Ran 1199 tests
+Ran 1284 tests
 
 OK
 ```
@@ -3180,7 +3288,8 @@ tensor sharding audit, mixture of experts routing audit, loss
 reduction audit, logprob mismatch audit, sequence packing
 audit, paged KV block table audit, GRPO advantage and objective audit, DPO
 preference pair audit, distillation audit, PPO audit, reward
-model audit, best of n selection audit, checkpoint shard audit,
+model audit, best of n selection audit, checkpoint shard audit, EMA
+shadow audit,
 leaderboard, seeded
 faults,
 example agents, CLI), `examples/` the smoke suite and demos, `tests/`
@@ -3195,7 +3304,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.38.0},
+  version = {0.39.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

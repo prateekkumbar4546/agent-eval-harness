@@ -98,6 +98,25 @@ from .contamination_audit import (
 )
 from .contracts import Contract, check_invariant
 from .demo import load_bundled_suite, run_demo
+from .ema_audit import (
+    DECAY_SCHEDULES,
+    INIT_KINDS,
+    SWAP_SOURCES,
+    EmaSummary,
+    EmaSwap,
+    EmaTensor,
+    EmaTensorSummary,
+    EmaThresholds,
+    EmaUpdate,
+    audit_ema,
+    debias_factor,
+    effective_decay,
+    effective_horizon,
+    ema_markdown,
+    ema_weights,
+    expected_shadow,
+    updates_needed_for_floor,
+)
 from .failures import (
     CATEGORY_DESCRIPTIONS,
     FAILURE_CATEGORIES,
@@ -375,7 +394,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.38.0"
+__version__ = "0.39.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -424,6 +443,12 @@ __all__ = [
     "CheckpointShardSummary", "CheckpointShardThresholds",
     "CheckpointTensor", "TensorShardSummary",
     "audit_checkpoint_shards", "checkpoint_shard_markdown",
+    "DECAY_SCHEDULES", "INIT_KINDS", "SWAP_SOURCES",
+    "EmaSummary", "EmaSwap", "EmaTensor", "EmaTensorSummary",
+    "EmaThresholds", "EmaUpdate",
+    "audit_ema", "debias_factor", "effective_decay",
+    "effective_horizon", "ema_markdown", "ema_weights",
+    "expected_shadow", "updates_needed_for_floor",
     "coverage_gaps", "expected_shard_bytes", "reconstruct_values",
     "reshard_plan", "slices_overlap_elements",
     "tensors_needed_for_floor",

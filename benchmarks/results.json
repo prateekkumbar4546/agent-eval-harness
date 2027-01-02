@@ -1,6 +1,6 @@
 {
-  "total": 230,
-  "caught": 230,
+  "total": 240,
+  "caught": 240,
   "missed": [],
   "results": [
     {
@@ -1326,6 +1326,66 @@
     {
       "fault": "clean best of n candidate sets flagged as unsound",
       "mechanism": "best of n audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean EMA shadow updates flagged as unsound",
+      "mechanism": "EMA audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "EMA shadow run at a constant 0.9 decay under a 0.99 warmup claim",
+      "mechanism": "EMA audit shadow recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "EMA update skipped for one tensor",
+      "mechanism": "EMA audit cadence accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "EMA shadow moved on gradient accumulation micro steps",
+      "mechanism": "EMA audit cadence accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "manifest tensor left out of the EMA shadow",
+      "mechanism": "EMA audit manifest coverage",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "zero init debias applied to a copy init EMA shadow",
+      "mechanism": "EMA audit debias recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "EMA horizon claimed at ten times the decay horizon",
+      "mechanism": "EMA audit horizon recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "EMA eval swap restored the shadow into training",
+      "mechanism": "EMA audit swap restore check",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three EMA tensors presented as proven shadow arithmetic",
+      "mechanism": "EMA audit tensor floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "EMA shadow claimed with no recipe declared",
+      "mechanism": "EMA audit recipe provenance",
       "caught": true,
       "error": null
     },
