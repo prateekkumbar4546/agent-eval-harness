@@ -127,7 +127,7 @@ judge calibration against gold labels:
 bad to good, sequential test:
   decision accept_h1 after 11 of 15 tasks (4 not examined), verdict improvement_detected
 
-seeded faults caught: 250/250
+seeded faults caught: 260/260
 ```
 
 Same answers, one hundred times the cost. A pass rate alone would call
@@ -3058,10 +3058,113 @@ what they are rather than borrowed under an AdamW claim, and
 epsilon placement is only observable once the second moment is
 comparable to epsilon.
 
+## LoRA merge audit: the merged checkpoint is a claim about scaling
+
+A merged LoRA checkpoint usually rests on a config line: rank 16,
+alpha 32, target modules q_proj and v_proj. The arithmetic behind
+that line fails quietly. The scaling factor is where most of it
+hides: `alpha / r` and the rsLoRA `alpha / sqrt(r)` differ by a
+factor of `sqrt(r)`, alpha dropped entirely leaves the adapter at
+unit scale, and a merge run twice on an already merged checkpoint
+adds the adapter twice while the config still reads merged once.
+An adapter applied outside the target set, a target module whose
+adapter was dropped on export, A and B swapped in the record, and
+a base weight that drifted between training and merging all
+produce a checkpoint that loads, runs, and is not the model the
+config describes.
+
+`audit_lora_merge` judges the claim from caller supplied probe
+records. Each `LoraModule` carries a manifest name, the full row
+and column counts of the weight, and whether the module is in the
+declared target set; each `LoraMerge` carries probe values for the
+base weight, the adapter matrices A and B over the matching probe
+rows and columns, the recorded merged probe values, and optionally
+the alpha the merge actually used. The merge is recomputed module
+by module as `base + scale * B @ A` under the declared scaling
+mode (`alpha_over_r`, `alpha_over_sqrt_r`, or `unit` for recipes
+that fold the scale into the adapter weights). A recorded alpha
+that differs from the declared one, a module outside the target
+set that moved or carries an adapter, a targeted module with no
+adapter, shape disagreement between A, B, and the probe block,
+and an adapter rank that differs from the declared rank are
+faults. The recorded delta carries its own bound: `merged - base`
+for a rank `r` adapter has rank at most `r` on any probe block,
+so a delta whose probe rank passes the declared rank was not
+produced by that adapter alone, whatever A and B say.
+`lora_scaling` exposes the factor each mode applies and
+`adapter_parameter_count` the trainable count one targeted module
+carries, so a claimed trainable total must recompute from the
+manifest dimensions instead of the headline. Thin evidence reads
+`unknown`: too few targeted modules, a probe block thinner than
+the floor, a recipe field undeclared where it matters, or a delta
+that is zero on every targeted module, because a merge that moved
+nothing proves nothing about the scaling. A proven fault reads
+`unsound` at any sample size.
+
+```python
+import math
+
+from agent_eval import LoraMerge, LoraModule, audit_lora_merge
+
+modules, records = [], []
+for index, name in enumerate(
+        ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj",
+         "up_proj"]):
+    modules.append(LoraModule(f"layer0.{name}", 64, 64))
+    base = tuple(tuple(0.05 * math.sin(index + 0.9 * i + 0.4 * j)
+                       for j in range(10)) for i in range(8))
+    lora_a = tuple(tuple(0.03 * math.cos(index + 1.3 * k + 0.5 * j)
+                         + 0.011 * math.sin(0.7 * k * j + index)
+                         for j in range(10)) for k in range(4))
+    lora_b = tuple(tuple(0.04 * math.sin(index + 0.7 * i + 1.9 * k)
+                         + 0.013 * math.cos(0.9 * i * k - index)
+                         for k in range(4)) for i in range(8))
+    merged = tuple(
+        tuple(base[i][j] + 2.0 * sum(lora_b[i][k] * lora_a[k][j]
+                                     for k in range(4))
+              for j in range(10)) for i in range(8))
+    records.append(LoraMerge(f"layer0.{name}", base, merged,
+                             lora_a=lora_a, lora_b=lora_b,
+                             recorded_alpha=8.0))
+summary = audit_lora_merge("run", modules, records, rank=4,
+                           alpha=8.0,
+                           scaling_mode="alpha_over_r",
+                           claimed_trainable_parameters=3072)
+print(summary.verdict, summary.mean_abs_delta,
+      summary.max_delta_rank)
+# sound 0.0023903648941837217 4
+```
+
+`examples/lora_audit.py` works a constructed manifest of 6
+targeted modules at rank 4 and alpha 8 under alpha over r
+scaling, with a norm gain and a bias outside the target set. The
+clean records read `sound` at mean absolute delta 0.00247155,
+relative delta norm 0.0559896, largest delta rank 4, and 3200
+trainable parameters; rsLoRA scaling run under the alpha over r
+claim reads `unsound` at 6 mismatched modules and 480 mismatched
+probe elements with largest error 0.00664334, alpha dropped at
+480 elements with largest error 0.00332167, a double merge at
+480, the adapter dropped on v_proj at 1 module and 80 elements,
+the norm gain and bias moved at 2 modules and 16 elements, A and
+B swapped on shape accounting, and a full rank delta at probe
+rank 8 under the rank 4 claim. Three targeted modules and an
+undeclared recipe each read `unknown`. The records are
+constructed; nothing loaded a checkpoint or ran a model, and base
+values, adapter values, and merged values are taken as given. The
+audit checks recorded probe values, not the checkpoint: base
+values recorded from the wrong module, a scaling misreported the
+same way in every record, and a fault touching unrecorded probe
+rows or columns all pass as long as the recorded arithmetic is
+consistent. Only the three named scaling modes are recomputed, so
+DoRA magnitude vectors and merges that dequantise a quantised
+base first must be declared as what they are rather than borrowed
+under a plain LoRA claim, and the rank bound only bites where the
+probe block is larger than the rank in both dimensions.
+
 ## Seeded-fault benchmark
 
 A harness should be tested the way it tests agents: inject known
-faults and check they are caught. `benchmark` runs 250 seeded faults
+faults and check they are caught. `benchmark` runs 260 seeded faults
 against the graders and gates: off by one and thousandfold numeric
 errors, missing, extra, swapped, and forbidden tool calls, wrong tool
 arguments, skipped trajectory steps, looping trajectories, contract
@@ -3225,18 +3328,25 @@ declared outside the decay set, an Adam second moment run at
 beta2 0.999 under a 0.95 claim, an Adam resume with moments
 restored and the step count reset, an Adam step skipped for one
 parameter, three Adam parameters presented as proven optimiser
-arithmetic, AdamW steps claimed with no recipe declared, and
-clean AdamW steps flagged as unsound.
+arithmetic, AdamW steps claimed with no recipe declared, clean AdamW
+steps flagged as unsound, rsLoRA scaling merged under an
+alpha over r claim, LoRA alpha dropped at merge time, an
+adapter merged twice, an adapter dropped on one targeted
+module, modules outside the target set moved by the merge,
+A and B swapped in the merge record, a full rank delta
+under a rank 4 claim, three LoRA modules presented as a
+proven merge, a LoRA merge claimed with no recipe
+declared, and a clean LoRA merge flagged as unsound.
 
 ```console
 $ PYTHONPATH=src python3 -m agent_eval benchmark
   [caught] numeric scaled by a thousand (numeric grader)
   [caught] invoice parts do not sum to total (contract grader)
   ...
-seeded faults: 250/250 caught
+seeded faults: 260/260 caught
 ```
 
-Current result: 250 of 250 caught. `benchmarks/seeded_faults.py` writes
+Current result: 260 of 260 caught. `benchmarks/seeded_faults.py` writes
 the same result to `benchmarks/results.json`. A missed fault is a hole
 in a grader, and the benchmark names it.
 
@@ -3430,7 +3540,7 @@ If this software helps your work, please cite it:
 @software{agentevalharness2026,
   author = {Kumbar, Prateek Kumar},
   title = {agent-eval-harness: evals for agents that fail loudly},
-  version = {0.40.0},
+  version = {0.41.0},
   year = {2026},
   url = {https://github.com/prateekkumbar4546/agent-eval-harness}
 }

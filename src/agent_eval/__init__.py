@@ -175,6 +175,22 @@ from .judge import (
     judge_markdown,
 )
 from .leaderboard import leaderboard_markdown, report_markdown
+from .lora_audit import (
+    SCALING_MODES,
+    LoraMerge,
+    LoraModule,
+    LoraModuleSummary,
+    LoraSummary,
+    LoraThresholds,
+    adapter_parameter_count,
+    audit_lora_merge,
+    delta_matrix,
+    expected_merged,
+    lora_markdown,
+    lora_scaling,
+    matrix_rank,
+    modules_needed_for_floor,
+)
 from .loss_reduction_audit import (
     POLICIES,
     LossBatch,
@@ -410,7 +426,7 @@ from .training import (
 )
 from .trend import TaskTrend, TrendSummary, summarise_trend, trend_markdown
 
-__version__ = "0.40.0"
+__version__ = "0.41.0"
 
 __all__ = [
     "AGENTS", "CATEGORY_DESCRIPTIONS", "FAILURE_CATEGORIES", "GRADERS", "AgentInput", "AgentResult", "Contract",
@@ -468,6 +484,11 @@ __all__ = [
     "audit_adam", "adam_markdown", "bias_correction",
     "decay_shrinkage", "expected_adam_step",
     "max_normalized_update", "steps_needed_for_floor",
+    "SCALING_MODES", "LoraMerge", "LoraModule",
+    "LoraModuleSummary", "LoraSummary", "LoraThresholds",
+    "adapter_parameter_count", "audit_lora_merge",
+    "delta_matrix", "expected_merged", "lora_markdown",
+    "lora_scaling", "matrix_rank", "modules_needed_for_floor",
     "audit_ema", "debias_factor", "effective_decay",
     "effective_horizon", "ema_markdown", "ema_weights",
     "expected_shadow", "updates_needed_for_floor",

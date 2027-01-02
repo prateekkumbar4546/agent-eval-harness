@@ -41,6 +41,7 @@ from .graders import grade
 from .gradient_audit import GradientStep, audit_gradient_norms
 from .hygiene import audit_suite
 from .judge import calibrate_judge, calibrate_judges
+from .lora_audit import LoraMerge, LoraModule, audit_lora_merge
 from .distillation_audit import (
     DistillationPosition,
     audit_distillation,
@@ -1315,6 +1316,107 @@ def _adam_verdict(kind: str) -> str:
                       **overrides).verdict
 
 
+def _lora_records(scale=2.0, drop=None, double=False,
+                  move_untouched=False, swap=False,
+                  full_rank_delta=False, names=None):
+    targeted = [
+        ("layer0.q_proj", 64, 64),
+        ("layer0.k_proj", 32, 64),
+        ("layer0.v_proj", 32, 64),
+        ("layer0.o_proj", 64, 32),
+        ("layer0.gate_proj", 128, 64),
+        ("layer0.up_proj", 128, 64),
+    ]
+    modules = []
+    records = []
+    for index, (name, rows, cols) in enumerate(targeted):
+        if names is not None and name not in names:
+            continue
+        modules.append(LoraModule(name, rows, cols, targeted=True))
+        base = tuple(
+            tuple(0.05 * math.sin(1.7 * index + 0.9 * i + 0.4 * j)
+                  + 0.01 * (j - i) for j in range(10))
+            for i in range(8))
+        lora_a = tuple(
+            tuple(0.03 * math.cos(0.8 * index + 1.3 * k + 0.5 * j)
+                  + 0.011 * math.sin(0.7 * k * j + index)
+                  for j in range(10))
+            for k in range(4))
+        lora_b = tuple(
+            tuple(0.04 * math.sin(1.1 * index + 0.7 * i + 1.9 * k)
+                  + 0.013 * math.cos(0.9 * i * k - index)
+                  for k in range(4))
+            for i in range(8))
+        merged = []
+        for i in range(8):
+            row = []
+            for j in range(10):
+                if full_rank_delta:
+                    change = 0.02 * math.sin(2.3 * i + 1.1 * j
+                                             + index) \
+                        + (0.05 if i == j else 0.0)
+                else:
+                    change = scale * sum(
+                        lora_b[i][k] * lora_a[k][j]
+                        for k in range(4))
+                    if double:
+                        change *= 2.0
+                if drop == name:
+                    change = 0.0
+                row.append(base[i][j] + change)
+            merged.append(tuple(row))
+        if swap:
+            lora_a, lora_b = lora_b, lora_a
+        records.append(LoraMerge(name, base, tuple(merged),
+                                 lora_a=lora_a, lora_b=lora_b,
+                                 recorded_alpha=8.0))
+    if names is None:
+        for offset, name in enumerate(
+                ("norm.weight", "layer0.bias")):
+            modules.append(LoraModule(name, 64, 1, targeted=False))
+            base = tuple((0.5 + 0.01 * i + 0.1 * offset,)
+                         for i in range(8))
+            merged = tuple(
+                (value[0] + (0.02 if move_untouched else 0.0),)
+                for value in base)
+            records.append(LoraMerge(name, base, merged))
+    return modules, records
+
+
+def _lora_verdict(kind: str) -> str:
+    modules, records = _lora_records()
+    overrides: dict[str, Any] = {
+        "rank": 4,
+        "alpha": 8.0,
+        "scaling_mode": "alpha_over_r",
+        "claimed_targeted_modules": 6,
+        "claimed_trainable_parameters": 3200,
+    }
+    if kind == "rslora_scale":
+        _, records = _lora_records(scale=4.0)
+    elif kind == "unit_scale":
+        _, records = _lora_records(scale=1.0)
+    elif kind == "double_merge":
+        _, records = _lora_records(double=True)
+    elif kind == "dropped_module":
+        _, records = _lora_records(drop="layer0.v_proj")
+    elif kind == "untouched_moved":
+        _, records = _lora_records(move_untouched=True)
+    elif kind == "swapped_ab":
+        _, records = _lora_records(swap=True)
+    elif kind == "full_rank_delta":
+        _, records = _lora_records(full_rank_delta=True)
+    elif kind == "thin":
+        names = {"layer0.q_proj", "layer0.k_proj", "layer0.v_proj"}
+        modules, records = _lora_records(names=names)
+        overrides["claimed_targeted_modules"] = 3
+        overrides["claimed_trainable_parameters"] = 1280
+    elif kind == "undeclared":
+        overrides = {}
+    return audit_lora_merge("run", modules, records,
+                            **overrides).verdict
+
+
 def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
     """(name, mechanism that should catch it, probe returning caught)."""
     refund_seq = [
@@ -2459,6 +2561,36 @@ def _faults() -> list[tuple[str, str, Callable[[], bool]]]:
         ("AdamW steps claimed with no recipe declared",
          "Adam audit recipe provenance",
          lambda: _adam_verdict("undeclared") == "unknown"),
+        ("clean LoRA merge flagged as unsound",
+         "LoRA merge audit false positive guard",
+         lambda: _lora_verdict("clean") == "sound"),
+        ("rsLoRA scaling merged under an alpha over r claim",
+         "LoRA merge audit scaling recomputation",
+         lambda: _lora_verdict("rslora_scale") == "unsound"),
+        ("LoRA alpha dropped at merge time",
+         "LoRA merge audit scaling recomputation",
+         lambda: _lora_verdict("unit_scale") == "unsound"),
+        ("LoRA adapter merged twice into the checkpoint",
+         "LoRA merge audit delta recomputation",
+         lambda: _lora_verdict("double_merge") == "unsound"),
+        ("LoRA adapter dropped on one targeted module",
+         "LoRA merge audit target accounting",
+         lambda: _lora_verdict("dropped_module") == "unsound"),
+        ("modules outside the LoRA target set moved by the merge",
+         "LoRA merge audit target accounting",
+         lambda: _lora_verdict("untouched_moved") == "unsound"),
+        ("LoRA A and B swapped in the merge record",
+         "LoRA merge audit shape accounting",
+         lambda: _lora_verdict("swapped_ab") == "unsound"),
+        ("full rank delta recorded under a rank 4 LoRA claim",
+         "LoRA merge audit delta rank bound",
+         lambda: _lora_verdict("full_rank_delta") == "unsound"),
+        ("three LoRA modules presented as a proven merge",
+         "LoRA merge audit module floor",
+         lambda: _lora_verdict("thin") == "unknown"),
+        ("LoRA merge claimed with no recipe declared",
+         "LoRA merge audit recipe provenance",
+         lambda: _lora_verdict("undeclared") == "unknown"),
     ]
 
 

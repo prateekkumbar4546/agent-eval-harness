@@ -1,6 +1,6 @@
 {
-  "total": 250,
-  "caught": 250,
+  "total": 260,
+  "caught": 260,
   "missed": [],
   "results": [
     {
@@ -1500,6 +1500,66 @@
     {
       "fault": "AdamW steps claimed with no recipe declared",
       "mechanism": "Adam audit recipe provenance",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "clean LoRA merge flagged as unsound",
+      "mechanism": "LoRA merge audit false positive guard",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "rsLoRA scaling merged under an alpha over r claim",
+      "mechanism": "LoRA merge audit scaling recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "LoRA alpha dropped at merge time",
+      "mechanism": "LoRA merge audit scaling recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "LoRA adapter merged twice into the checkpoint",
+      "mechanism": "LoRA merge audit delta recomputation",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "LoRA adapter dropped on one targeted module",
+      "mechanism": "LoRA merge audit target accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "modules outside the LoRA target set moved by the merge",
+      "mechanism": "LoRA merge audit target accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "LoRA A and B swapped in the merge record",
+      "mechanism": "LoRA merge audit shape accounting",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "full rank delta recorded under a rank 4 LoRA claim",
+      "mechanism": "LoRA merge audit delta rank bound",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "three LoRA modules presented as a proven merge",
+      "mechanism": "LoRA merge audit module floor",
+      "caught": true,
+      "error": null
+    },
+    {
+      "fault": "LoRA merge claimed with no recipe declared",
+      "mechanism": "LoRA merge audit recipe provenance",
       "caught": true,
       "error": null
     }

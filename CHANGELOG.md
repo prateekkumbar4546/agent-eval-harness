@@ -1,5 +1,85 @@
 # Changelog
 
+## 0.41.0 (2027-01-02)
+
+LoRA adapter merge audit. A merged LoRA checkpoint usually rests
+on a config line, rank and alpha and target modules, but the
+arithmetic behind that line fails quietly. The scaling factor is
+where most of it hides: alpha over r and the rsLoRA alpha over
+sqrt(r) differ by a factor of sqrt(r), alpha dropped entirely
+leaves the adapter at unit scale, and a merge run twice on an
+already merged checkpoint adds the adapter twice while the config
+still reads merged once. An adapter applied outside the target
+set, a target module whose adapter was dropped on export, and A
+and B swapped in the record all produce a checkpoint that loads,
+runs, and is not the model the config describes.
+
+- `LoraModule` carries a manifest name, full row and column
+  counts, and whether the module is in the declared target set;
+  `LoraMerge` carries base and merged probe blocks, the adapter
+  matrices A and B over the matching probe rows and columns, and
+  optionally the alpha the merge actually used. `audit_lora_merge`
+  recomputes each targeted module as `base + scale * B @ A` under
+  the declared scaling mode, `alpha_over_r`, `alpha_over_sqrt_r`,
+  or `unit`. A recorded alpha against a declared one, a module
+  outside the target set that moved or carries an adapter, a
+  targeted module with no adapter, a manifest module with no
+  record, a repeated or stray record, probe and adapter shape
+  disagreement, an adapter rank against the declared rank, and a
+  claimed trainable parameter or targeted module count that does
+  not recompute from the manifest are faults. The recorded delta
+  is also rank checked: `merged - base` for a rank r adapter has
+  probe rank at most r, computed by Gaussian elimination with a
+  pivot floor that respects the value tolerance, so a full fine
+  tuning delta or a drifted base under a LoRA claim is priced by
+  the rank it shows. Mean and largest absolute delta and the
+  relative delta norm are gated when bounds are claimed.
+  Undeclared recipe fields read `unknown` only where they could
+  change the recomputation, so rank one makes the alpha mode
+  immaterial and an alpha recorded on every targeted module needs
+  no declared alpha; too few targeted modules, a thin probe
+  block, and a delta that is zero on every targeted module also
+  read `unknown`. A proven fault reads `unsound` at any sample
+  size.
+- Helpers: `lora_scaling`, `adapter_parameter_count`,
+  `expected_merged`, `delta_matrix`, `matrix_rank`, and
+  `modules_needed_for_floor`, plus the scaling mode table.
+- `examples/lora_audit.py` works a constructed manifest of 6
+  targeted modules at rank 4 and alpha 8 under alpha over r
+  scaling, with a norm gain and a bias outside the target set.
+  Clean records read `sound` at mean absolute delta 0.00247155,
+  relative delta norm 0.0559896, largest delta rank 4, and 3200
+  trainable parameters; rsLoRA scaling under the alpha over r
+  claim reads `unsound` at 6 mismatched modules and 480
+  mismatched probe elements with largest error 0.00664334, alpha
+  dropped at 480 elements with largest error 0.00332167, a
+  double merge at 480, the adapter dropped on v_proj at 1 module
+  and 80 elements, the norm gain and bias moved at 2 modules and
+  16 elements, A and B swapped on shape accounting, and a full
+  rank delta at probe rank 8 under the rank 4 claim. Three
+  targeted modules and an undeclared recipe each read `unknown`.
+- Seeded-fault benchmark grows to 260 faults: LoRA rsLoRA scaling
+  under an alpha over r claim, alpha dropped, double merge,
+  dropped adapter module, untouched modules moved, swapped A and
+  B, and full rank delta faults, thin manifest and undeclared
+  recipe guards, plus a clean false positive guard. 260 of 260
+  caught. A seeded sweep in the tests runs 12 LoRA fault families
+  across 10 seeds each, 120 of 120 detected, with 10 clean record
+  sets and 0 false positives.
+- Records are constructed; nothing loaded a checkpoint, ran a
+  model, or touched a device, and base values, adapter values,
+  and merged values are taken as given. The audit checks recorded
+  probe values, not the checkpoint: base values recorded from the
+  wrong module, a scaling misreported the same way in every
+  record, and faults touching unrecorded probe rows or columns
+  pass as long as the recorded arithmetic is consistent. Only the
+  three named scaling modes are recomputed, so DoRA magnitude
+  vectors and merges that dequantise a quantised base first must
+  be declared as what they are rather than borrowed under a plain
+  LoRA claim. The rank bound only bites where the probe block is
+  larger than the rank in both dimensions, and tolerance must sit
+  below the size of the delta to see a wrong scaling at all.
+
 ## 0.40.0 (2027-01-02)
 
 Adam and AdamW optimiser step audit. An Adam claim usually rests
